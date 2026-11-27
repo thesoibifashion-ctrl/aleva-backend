@@ -7,7 +7,7 @@ function requireEnv(key: string): string {
 }
 
 export const env = {
-port: parseInt(process.env['PORT'] ?? '3000', 10),
+  port: parseInt(process.env['PORT'] ?? '5000', 10),
   nodeEnv: process.env['NODE_ENV'] ?? 'development',
   studioTimeZone: process.env['STUDIO_TIME_ZONE'] ?? 'Africa/Lagos',
 
