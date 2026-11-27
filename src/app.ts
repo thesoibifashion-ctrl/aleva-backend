@@ -50,6 +50,7 @@ const app = express();
 // ─── Security ─────────────────────────────────────────────────────────────────
 app.use(helmet());
 app.use(cors(corsOptions));
+app.get('/health', (_req, res) => res.status(200).json({ status: 'ok' }));
 app.get("/", (req, res) => {
     res.json({ message: "server works" });
   });
