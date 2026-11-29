@@ -26,6 +26,9 @@ const allowedOrigins = [
   env.adminUrl,
   env.liveUrl,
 
+  // Deployed Pxxl frontend origin
+  'https://aleva-backend.pxxl.pro',
+
   // Local development
   'http://localhost:3000',
   'http://localhost:5173',
