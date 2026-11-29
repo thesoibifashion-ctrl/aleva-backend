@@ -1,4 +1,4 @@
-// Shared brand constants and HTML helpers for all Aleva notification emails.
+// Shared brand constant and HTML helpers for all Aleva notification emails.
 
 export const BRAND = {
   black: '#382B25',
