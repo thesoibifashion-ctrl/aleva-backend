@@ -398,7 +398,7 @@ Create gallery metadata:
 }
 ```
 
-`category` must be `workshop`, `craftsmanship`, or `completed_work`.
+`category` is a required free-form string, trimmed to 1–100 characters. Existing values such as `workshop`, `craftsmanship`, and `completed_work` remain valid.
 
 ## Blog
 

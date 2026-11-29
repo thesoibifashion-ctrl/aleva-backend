@@ -7781,7 +7781,7 @@
               "example": {
                 "imageUrl": "example",
                 "imagePublicId": "example",
-                "category": "workshop"
+                "category": "ceramics"
               }
             }
           }
@@ -20384,11 +20384,9 @@
           },
           "category": {
             "type": "string",
-            "enum": [
-              "workshop",
-              "craftsmanship",
-              "completed_work"
-            ]
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "Free-form gallery category; trimmed and limited to 100 characters."
           },
           "sortOrder": {
             "type": "integer",
