@@ -75,8 +75,8 @@ export function emailShell(opts: {
           <tr>
             <td align="center" class="email-card"
                 style="background-color:${BRAND.offWhite};padding:40px 40px 32px;border-bottom:1px solid ${BRAND.gray};">
-              <img src="${BRAND.logoUrl}" alt="Aleva" width="130"
-                   style="width:130px;max-width:130px;height:auto;display:block;margin:0 auto 20px;" />
+             <!--     <img src="${BRAND.logoUrl}" alt="Aleva" width="130"
+                   style="width:130px;max-width:130px;height:auto;display:block;margin:0 auto 20px;" />-->
               <p style="margin:0 0 8px;font-size:10px;letter-spacing:4px;text-transform:uppercase;color:${BRAND.brown};font-family:Arial,sans-serif;">
                 ALEVA
               </p>

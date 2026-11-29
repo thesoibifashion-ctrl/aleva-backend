@@ -5,7 +5,7 @@ import { AppError } from '../utils/AppError.js';
 // should also apply an IP limit at the edge/load balancer.
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
-export function authRateLimit(maximum = 20, windowMs = 15 * 60 * 1000) {
+export function authRateLimit(maximum = 25, windowMs = 15 * 60 * 1000) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     const now = Date.now();
     const key = `${req.ip ?? 'unknown'}:${req.path}`;
