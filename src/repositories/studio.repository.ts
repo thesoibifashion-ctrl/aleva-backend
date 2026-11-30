@@ -9,7 +9,7 @@ import type {
 const serviceFields = `id, name, slug, description, tagline, starting_price, duration_minutes,
   estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active,
   sort_order, created_at, updated_at`;
-const moodFields = 'id, name, slug, description, is_active, created_at, updated_at';
+const moodFields = 'id, name, slug, description, image_url, is_active, created_at, updated_at';
 const inspirationFields = `id, title, description, image_url, image_public_id, kind, price,
   is_active, sort_order, created_at, updated_at`;
 
@@ -31,7 +31,8 @@ function service(row: Record<string, unknown>): StudioService {
 function mood(row: Record<string, unknown>): StudioMood {
   return {
     id: row['id'] as string, name: row['name'] as string, slug: row['slug'] as string,
-    description: (row['description'] as string | null) ?? null, isActive: row['is_active'] as boolean,
+    description: (row['description'] as string | null) ?? null,
+    imageUrl: (row['image_url'] as string | null) ?? null, isActive: row['is_active'] as boolean,
     createdAt: date(row['created_at']), updatedAt: date(row['updated_at']),
   };
 }
@@ -53,7 +54,7 @@ const inspirationSelect = `SELECT i.${inspirationFields.split(', ').join(', i.')
     FROM studio_service_inspirations si JOIN studio_services s ON s.id = si.service_id
     WHERE si.inspiration_id = i.id), '[]'::json) AS services,
   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'slug', m.slug,
-    'description', m.description, 'is_active', m.is_active, 'created_at', m.created_at, 'updated_at', m.updated_at) ORDER BY m.name)
+    'description', m.description, 'image_url', m.image_url, 'is_active', m.is_active, 'created_at', m.created_at, 'updated_at', m.updated_at) ORDER BY m.name)
     FROM studio_inspiration_moods im JOIN studio_moods m ON m.id = im.mood_id
     WHERE im.inspiration_id = i.id AND m.is_active = true), '[]'::json) AS moods
   FROM studio_inspirations i`;
@@ -99,12 +100,12 @@ export async function listMoods(activeOnly = false): Promise<StudioMood[]> {
   return (result.rows as Record<string, unknown>[]).map(mood);
 }
 export async function createMood(input: CreateStudioMoodInput): Promise<StudioMood> {
-  const result = await pool.query(`INSERT INTO studio_moods (name, slug, description, is_active) VALUES ($1,$2,$3,$4) RETURNING ${moodFields}`,
-    [input.name, input.slug, input.description ?? null, input.isActive ?? true]);
+  const result = await pool.query(`INSERT INTO studio_moods (name, slug, description, image_url, is_active) VALUES ($1,$2,$3,$4,$5) RETURNING ${moodFields}`,
+    [input.name, input.slug, input.description ?? null, input.imageUrl ?? null, input.isActive ?? true]);
   return mood(result.rows[0] as Record<string, unknown>);
 }
 export async function updateMood(id: string, input: UpdateStudioMoodInput): Promise<StudioMood | null> {
-  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', isActive: 'is_active' };
+  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', imageUrl: 'image_url', isActive: 'is_active' };
   const values: unknown[] = []; const updates: string[] = [];
   for (const [key, column] of Object.entries(columns)) { const value = input[key as keyof UpdateStudioMoodInput]; if (value !== undefined) { values.push(value); updates.push(`${column} = $${values.length}`); } }
   if (!updates.length) return null;

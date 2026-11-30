@@ -21,6 +21,7 @@ export interface StudioMood {
   name: string;
   slug: string;
   description: string | null;
+  imageUrl: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -49,7 +50,7 @@ export interface CreateStudioServiceInput {
   metadata?: Record<string, unknown>; isActive?: boolean; sortOrder?: number;
 }
 export type UpdateStudioServiceInput = Partial<CreateStudioServiceInput>;
-export interface CreateStudioMoodInput { name: string; slug: string; description?: string | null; isActive?: boolean }
+export interface CreateStudioMoodInput { name: string; slug: string; description?: string | null; imageUrl?: string | null; isActive?: boolean }
 export type UpdateStudioMoodInput = Partial<CreateStudioMoodInput>;
 export interface CreateStudioInspirationInput {
   title: string;

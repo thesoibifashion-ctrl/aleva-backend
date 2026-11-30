@@ -23,6 +23,7 @@ export const createStudioMoodSchema = z.object({
   name: z.string().trim().min(1).max(255),
   slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().nullable().optional(),
+  imageUrl: z.string().url().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 export const updateStudioMoodSchema = createStudioMoodSchema.partial().refine((v) => Object.keys(v).length > 0);

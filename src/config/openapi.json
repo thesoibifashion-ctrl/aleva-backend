@@ -21552,6 +21552,11 @@
           "isActive": {
             "type": "boolean",
             "default": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         },
         "required": [
@@ -21579,6 +21584,11 @@
           },
           "isActive": {
             "type": "boolean"
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         }
       },
@@ -21815,6 +21825,11 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
           }
         },
         "required": [
