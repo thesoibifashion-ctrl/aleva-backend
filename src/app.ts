@@ -44,6 +44,8 @@ import paystackRoutes from './routes/paystack.routes.js';
 import mobileUploadSessionRoutes from './routes/mobile-upload-session.routes.js';
 import studioRoutes from './routes/studio.routes.js';
 import adminStudioRoutes from './routes/admin-studio.routes.js';
+import makeupRoutes from './routes/makeup.routes.js';
+import adminMakeupRoutes from './routes/admin-makeup.routes.js';
 const openapi = JSON.parse(readFileSync(new URL('./config/openapi.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const app = express();
 
@@ -124,6 +126,8 @@ app.use('/api/payments/paystack', paystackRoutes);
 app.use('/api/checkout/mobile-sessions', mobileUploadSessionRoutes);
 app.use('/api/studio', studioRoutes);
 app.use('/api/admin/studio', adminStudioRoutes);
+app.use('/api/makeup', makeupRoutes);
+app.use('/api/admin/makeup', adminMakeupRoutes);
 
 // ─── Error Handling ───────────────────────────────────────────────────────────
 app.use(notFound);

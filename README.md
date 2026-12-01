@@ -426,6 +426,40 @@ Create a blog post:
 
 `title`, `slug`, and `content` are required. `excerpt`, `coverImageUrl`, and `publishedAt` are optional. `status` is `draft` or `published`; publishing without a `publishedAt` value timestamps the post automatically. Cover images are uploaded by the frontend and stored as URL strings only.
 
+## Makeup services
+
+Makeup services are independent bookable services. Each service has one optional `startingPrice`; `images` is an array of portfolio image URLs stored directly on the service and carries no per-image prices. Slugs are generated from names using lowercase hyphen-separated words. Public routes return active services only. Admin routes require an authenticated admin or super-admin token and include inactive services.
+
+| Method | Route | Auth | Purpose / usage |
+| --- | --- | --- | --- |
+| `GET` | `/api/makeup` | Public | Lists active makeup services. |
+| `GET` | `/api/makeup/:slug` | Public | Retrieves one active makeup service by slug. |
+| `GET` | `/api/admin/makeup` | Admin/Super Admin token | Lists all makeup services, including inactive records. |
+| `GET` | `/api/admin/makeup/:id` | Admin/Super Admin token | Retrieves one makeup service by UUID. |
+| `POST` | `/api/admin/makeup` | Admin/Super Admin token | Creates a makeup service. |
+| `PATCH` | `/api/admin/makeup/:id` | Admin/Super Admin token | Partially updates a makeup service. |
+| `DELETE` | `/api/admin/makeup/:id` | Admin/Super Admin token | Deletes a makeup service. |
+
+Create request example:
+
+```json
+{
+  "name": "Bridal Makeup",
+  "description": "Professional bridal makeup services",
+  "startingPrice": 80000,
+  "durationMinutes": 120,
+  "images": [
+    "https://example.com/bridal-1.jpg",
+    "https://example.com/bridal-2.jpg",
+    "https://example.com/bridal-3.jpg"
+  ],
+  "isActive": true,
+  "sortOrder": 0
+}
+```
+
+`name` is required. `description`, `startingPrice`, and `durationMinutes` may be omitted or set to `null`; prices cannot be negative and durations must be positive integers. Each supplied image must be a valid URL. On PATCH, supplying `images` replaces the entire array, `images: []` clears it, and omitting `images` preserves existing images. Renaming regenerates the slug. Successful responses use the standard success envelope and include `id`, `name`, generated `slug`, `description`, `startingPrice`, `durationMinutes`, `images`, `isActive`, `sortOrder`, `createdAt`, and `updatedAt`. Defaults are `images: []`, `isActive: true`, and `sortOrder: 0`. Apply migration `041_makeup_services.sql` after migration 040.
+
 ## Contact
 
 | Method | Route | Auth | Purpose / usage |
