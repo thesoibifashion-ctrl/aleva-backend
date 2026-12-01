@@ -82,7 +82,7 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
   slots: StudioHourlyAvailability[];
 }> {
   const dates = dateList(filter.from, filter.to);
-  const result = await pool.query(`SELECT availability_date, notes FROM studio_availability_dates
+  const result = await pool.query(`SELECT to_char(availability_date, 'YYYY-MM-DD') AS availability_date, notes FROM studio_availability_dates
     WHERE is_open = false AND availability_date >= $1::date AND availability_date <= $2::date`, [filter.from, filter.to]);
   const blocked = new Map((result.rows as Array<{ availability_date: unknown; notes: string | null }>)
     .map((row) => [isoDate(row.availability_date), row.notes]));
