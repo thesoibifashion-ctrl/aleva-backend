@@ -28,6 +28,8 @@ export interface StudioBooking {
 
 export interface UpdateStudioBookingDraftInput {
   serviceId?: string | null;
+  bookingDate?: string | null;
+  bookedStartTime?: string | null;
   availabilityDateId?: string | null;
   availabilitySlotId?: string | null;
   inspirationIds?: string[];

@@ -1,22 +1,22 @@
-export interface StudioAvailabilitySlot {
-  id: string;
-  startTime: string;
-  endTime: string;
-  isOpen: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-export interface StudioAvailabilityDate {
+export interface StudioAvailabilityBlock {
   id: string;
   date: string;
-  isOpen: boolean;
   notes: string | null;
-  slots: StudioAvailabilitySlot[];
+  isBlocked: boolean;
   createdAt: string;
   updatedAt: string;
 }
-export interface AvailabilitySlotInput { startTime: string; endTime: string; isOpen?: boolean }
-export interface CreateAvailabilityDateInput { date: string; isOpen?: boolean; notes?: string | null; slots: AvailabilitySlotInput[] }
-export interface UpdateAvailabilityDateInput { date?: string; isOpen?: boolean; notes?: string | null }
-export interface UpdateAvailabilitySlotInput { startTime?: string; endTime?: string; isOpen?: boolean }
-export interface AvailabilityDateFilter { from?: string; to?: string; isOpen?: boolean }
+
+export interface StudioHourlyAvailability {
+  date: string;
+  startTime: string;
+  endTime: string;
+  capacity: number;
+  bookedCount: number;
+  remainingCapacity: number;
+  isAvailable: boolean;
+}
+
+export interface AvailabilityDateFilter { from: string; to: string }
+export interface CreateAvailabilityBlockInput { date: string; notes?: string | null }
+export interface UpdateAvailabilityBlockInput { isBlocked?: boolean; notes?: string | null }

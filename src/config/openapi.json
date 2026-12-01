@@ -13286,12 +13286,36 @@
         "tags": [
           "Studio Services"
         ],
-        "summary": "List publicly bookable Studio dates and slots",
-        "description": "Public endpoint.",
+        "summary": "Get hourly Studio booking availability",
+        "description": "Returns only explicitly admin-blocked dates and generated hourly slots for the requested inclusive range. Monday–Saturday slots run 09:00–19:00; Sunday slots run 13:00–19:00. Each hour has capacity 4. Past slots are returned with isAvailable false. Dates and times use STUDIO_TIME_ZONE (default Africa/Lagos). The range is limited to 366 dates.",
         "operationId": "studio_get_availability",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "First calendar date to include. Inclusive studio-local calendar date, formatted YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Last calendar date to include. Inclusive studio-local calendar date, formatted YYYY-MM-DD. The inclusive range cannot exceed 366 dates.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-07"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Hourly availability and explicitly blocked dates.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13303,10 +13327,7 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/StudioAvailabilityDate"
-                          }
+                          "$ref": "#/components/schemas/PublicStudioAvailability"
                         }
                       },
                       "required": [
@@ -13317,14 +13338,32 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Request successful",
-                  "data": []
+                  "message": "Studio availability retrieved",
+                  "data": {
+                    "unavailableDates": [
+                      {
+                        "date": "2026-12-04",
+                        "notes": "Private event"
+                      }
+                    ],
+                    "slots": [
+                      {
+                        "date": "2026-12-01",
+                        "startTime": "09:00",
+                        "endTime": "10:00",
+                        "capacity": 4,
+                        "bookedCount": 2,
+                        "remainingCapacity": 2,
+                        "isAvailable": true
+                      }
+                    ]
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
+            "description": "Invalid date range or date format.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13332,14 +13371,14 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
+                  "message": "Invalid date range or date format.",
                   "error": {}
                 }
               }
             }
           },
           "500": {
-            "description": "An unexpected server error occurred.",
+            "description": "Internal server error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -13347,51 +13386,13 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "An unexpected server error occurred.",
+                  "message": "Internal server error.",
                   "error": {}
                 }
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "name": "from",
-            "in": "query",
-            "required": true,
-            "description": "First date to include (YYYY-MM-DD).",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            },
-            "example": "2026-04-15"
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": true,
-            "description": "Last date to include (YYYY-MM-DD).",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            },
-            "example": "2026-04-15"
-          },
-          {
-            "name": "isOpen",
-            "in": "query",
-            "required": false,
-            "description": "Filter availability dates by open state.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            },
-            "example": "true"
-          }
-        ]
+        }
       }
     },
     "/api/admin/studio/services": {
@@ -17519,12 +17520,41 @@
         "tags": [
           "Studio Availability"
         ],
-        "summary": "Get Availability",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_get_availability",
+        "summary": "List blocked Studio dates",
+        "description": "Requires a Bearer JWT with admin or super_admin role. Returns only dates explicitly blocked by an administrator.",
+        "operationId": "admin_studio_availability_get_blocked_dates",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "First calendar date to include in blocked-date results.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-01"
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Last calendar date to include in blocked-date results. Inclusive range maximum: 366 dates.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "example": "2026-12-07"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Blocked dates in the inclusive range.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17538,7 +17568,7 @@
                         "data": {
                           "type": "array",
                           "items": {
-                            "$ref": "#/components/schemas/StudioAvailabilityDate"
+                            "$ref": "#/components/schemas/StudioAvailabilityBlock"
                           }
                         }
                       },
@@ -17550,14 +17580,23 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Request successful",
-                  "data": []
+                  "message": "Blocked Studio dates retrieved",
+                  "data": [
+                    {
+                      "id": "6e82426c-7783-43ad-aaf6-d7723bece111",
+                      "date": "2026-12-04",
+                      "notes": "Private event",
+                      "isBlocked": true,
+                      "createdAt": "2026-11-20T10:15:00.000Z",
+                      "updatedAt": "2026-11-20T10:15:00.000Z"
+                    }
+                  ]
                 }
               }
             }
           },
           "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
+            "description": "Invalid date range or date format.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17565,7 +17604,7 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
+                  "message": "Invalid date range or date format.",
                   "error": {}
                 }
               }
@@ -17602,7 +17641,7 @@
             }
           },
           "500": {
-            "description": "An unexpected server error occurred.",
+            "description": "Internal server error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17610,54 +17649,13 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "An unexpected server error occurred.",
+                  "message": "Internal server error.",
                   "error": {}
                 }
               }
             }
           }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "from",
-            "in": "query",
-            "required": false,
-            "description": "First date to include (YYYY-MM-DD).",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "to",
-            "in": "query",
-            "required": false,
-            "description": "Last date to include (YYYY-MM-DD).",
-            "schema": {
-              "type": "string",
-              "format": "date"
-            }
-          },
-          {
-            "name": "isOpen",
-            "in": "query",
-            "required": false,
-            "description": "Filter availability dates by open state.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "true",
-                "false"
-              ]
-            },
-            "example": "true"
-          }
-        ]
+        }
       }
     },
     "/api/admin/studio/availability/dates": {
@@ -17665,12 +17663,31 @@
         "tags": [
           "Studio Availability"
         ],
-        "summary": "Post Availability Dates",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_post_availability_dates",
+        "summary": "Block a Studio date",
+        "description": "Requires a Bearer JWT with admin or super_admin role. Blocks one date and accepts an optional note. Repeatedly blocking an already blocked date updates its note.",
+        "operationId": "admin_studio_availability_block_date",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/createAvailabilityBlockSchema"
+              },
+              "example": {
+                "date": "2026-12-04",
+                "notes": "Private event"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
-            "description": "Resource created.",
+            "description": "Date blocked.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17682,17 +17699,32 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/StudioAvailabilityDate"
+                          "$ref": "#/components/schemas/StudioAvailabilityBlock"
                         }
-                      }
+                      },
+                      "required": [
+                        "data"
+                      ]
                     }
                   ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Studio date blocked",
+                  "data": {
+                    "id": "6e82426c-7783-43ad-aaf6-d7723bece111",
+                    "date": "2026-12-04",
+                    "notes": "Private event",
+                    "isBlocked": true,
+                    "createdAt": "2026-11-20T10:15:00.000Z",
+                    "updatedAt": "2026-11-20T10:15:00.000Z"
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
+            "description": "Invalid body or date.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17700,7 +17732,7 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
+                  "message": "Invalid body or date.",
                   "error": {}
                 }
               }
@@ -17736,18 +17768,8 @@
               }
             }
           },
-          "409": {
-            "description": "The request conflicts with current resource state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
           "500": {
-            "description": "An unexpected server error occurred.",
+            "description": "Internal server error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17755,166 +17777,9 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "An unexpected server error occurred.",
+                  "message": "Internal server error.",
                   "error": {}
                 }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/createAvailabilityDateSchema"
-              },
-              "example": {
-                "date": "example",
-                "slots": [
-                  {
-                    "startTime": "example",
-                    "endTime": "example"
-                  }
-                ]
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/studio/availability/bulk": {
-      "post": {
-        "tags": [
-          "Studio Availability"
-        ],
-        "summary": "Post Availability Bulk",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_post_availability_bulk",
-        "responses": {
-          "201": {
-            "description": "Resource created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "data": {
-                          "type": "array",
-                          "items": {
-                            "$ref": "#/components/schemas/StudioAvailabilityDate"
-                          }
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A valid Bearer JWT is required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "A valid Bearer JWT is required.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The authenticated role is not permitted to perform this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "The authenticated role is not permitted to perform this operation.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with current resource state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An unexpected server error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "An unexpected server error occurred.",
-                  "error": {}
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/createAvailabilityBulkSchema"
-              },
-              "example": {
-                "dates": [
-                  "example"
-                ],
-                "slots": [
-                  {
-                    "startTime": "example",
-                    "endTime": "example"
-                  }
-                ]
               }
             }
           }
@@ -17926,12 +17791,52 @@
         "tags": [
           "Studio Availability"
         ],
-        "summary": "Patch Availability Dates Id",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_patch_availability_dates_id",
+        "summary": "Update or reopen a blocked Studio date",
+        "description": "Requires a Bearer JWT with admin or super_admin role. Set isBlocked to false to reopen the date. Notes may be changed independently.",
+        "operationId": "admin_studio_availability_update_block",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Availability date record UUID.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "example": "6e82426c-7783-43ad-aaf6-d7723bece111"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/updateAvailabilityBlockSchema"
+              },
+              "examples": {
+                "reopen": {
+                  "value": {
+                    "isBlocked": false
+                  }
+                },
+                "changeNote": {
+                  "value": {
+                    "notes": "No longer unavailable"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Successful response",
+            "description": "Date block updated.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17943,7 +17848,7 @@
                       "type": "object",
                       "properties": {
                         "data": {
-                          "$ref": "#/components/schemas/StudioAvailabilityDate"
+                          "$ref": "#/components/schemas/StudioAvailabilityBlock"
                         }
                       },
                       "required": [
@@ -17954,14 +17859,21 @@
                 },
                 "example": {
                   "success": true,
-                  "message": "Request successful",
-                  "data": {}
+                  "message": "Studio date block updated",
+                  "data": {
+                    "id": "6e82426c-7783-43ad-aaf6-d7723bece111",
+                    "date": "2026-12-04",
+                    "notes": "No longer unavailable",
+                    "isBlocked": false,
+                    "createdAt": "2026-11-20T10:15:00.000Z",
+                    "updatedAt": "2026-11-21T10:15:00.000Z"
+                  }
                 }
               }
             }
           },
           "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
+            "description": "Invalid body.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17969,7 +17881,7 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
+                  "message": "Invalid body.",
                   "error": {}
                 }
               }
@@ -18006,7 +17918,7 @@
             }
           },
           "404": {
-            "description": "The requested resource was not found.",
+            "description": "Availability block not found.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18014,24 +17926,14 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "The requested resource was not found.",
+                  "message": "Availability block not found.",
                   "error": {}
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with current resource state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "500": {
-            "description": "An unexpected server error occurred.",
+            "description": "Internal server error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18039,349 +17941,9 @@
                 },
                 "example": {
                   "success": false,
-                  "message": "An unexpected server error occurred.",
+                  "message": "Internal server error.",
                   "error": {}
                 }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Resource UUID.",
-            "example": "550e8400-e29b-41d4-a716-446655440000"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/updateAvailabilityDateSchema"
-              },
-              "example": {
-                "date": "example"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/studio/availability/dates/{id}/slots": {
-      "post": {
-        "tags": [
-          "Studio Availability"
-        ],
-        "summary": "Post Availability Dates Id Slots",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_post_availability_dates_id_slots",
-        "responses": {
-          "201": {
-            "description": "Resource created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/StudioAvailabilityDate"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A valid Bearer JWT is required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "A valid Bearer JWT is required.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The authenticated role is not permitted to perform this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "The authenticated role is not permitted to perform this operation.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The requested resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "The requested resource was not found.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with current resource state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An unexpected server error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "An unexpected server error occurred.",
-                  "error": {}
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Resource UUID.",
-            "example": "550e8400-e29b-41d4-a716-446655440000"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/createAvailabilitySlotSchema"
-              },
-              "example": {
-                "startTime": "example",
-                "endTime": "example"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/admin/studio/availability/slots/{id}": {
-      "patch": {
-        "tags": [
-          "Studio Availability"
-        ],
-        "summary": "Patch Availability Slots Id",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
-        "operationId": "admin_studio_availability_patch_availability_slots_id",
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/StudioAvailabilitySlot"
-                        }
-                      },
-                      "required": [
-                        "data"
-                      ]
-                    }
-                  ]
-                },
-                "example": {
-                  "success": true,
-                  "message": "Request successful",
-                  "data": {}
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Request validation failed or a supplied query parameter is invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "Request validation failed or a supplied query parameter is invalid.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "A valid Bearer JWT is required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "A valid Bearer JWT is required.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The authenticated role is not permitted to perform this operation.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "The authenticated role is not permitted to perform this operation.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The requested resource was not found.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "The requested resource was not found.",
-                  "error": {}
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with current resource state.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An unexpected server error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "An unexpected server error occurred.",
-                  "error": {}
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "description": "Resource UUID.",
-            "example": "550e8400-e29b-41d4-a716-446655440000"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/updateAvailabilitySlotSchema"
-              },
-              "example": {
-                "startTime": "example"
               }
             }
           }
@@ -20970,213 +20532,6 @@
           }
         }
       },
-      "createAvailabilityDateSchema": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-          },
-          "isOpen": {
-            "type": "boolean",
-            "default": true
-          },
-          "notes": {
-            "nullable": true,
-            "type": "string"
-          },
-          "slots": {
-            "minItems": 1,
-            "maxItems": 48,
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "startTime": {
-                  "type": "string",
-                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                },
-                "endTime": {
-                  "type": "string",
-                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                },
-                "isOpen": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "startTime",
-                "endTime"
-              ]
-            }
-          }
-        },
-        "required": [
-          "date",
-          "slots"
-        ]
-      },
-      "updateAvailabilityDateSchema": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string",
-            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-          },
-          "isOpen": {
-            "type": "boolean"
-          },
-          "notes": {
-            "nullable": true,
-            "type": "string"
-          }
-        }
-      },
-      "createAvailabilitySlotSchema": {
-        "type": "object",
-        "properties": {
-          "startTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-          },
-          "endTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-          },
-          "isOpen": {
-            "type": "boolean",
-            "default": true
-          }
-        },
-        "required": [
-          "startTime",
-          "endTime"
-        ]
-      },
-      "updateAvailabilitySlotSchema": {
-        "type": "object",
-        "properties": {
-          "startTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-          },
-          "endTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-          },
-          "isOpen": {
-            "type": "boolean"
-          }
-        }
-      },
-      "createAvailabilityBulkSchema": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "dates": {
-                "minItems": 1,
-                "maxItems": 366,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-                }
-              },
-              "slots": {
-                "minItems": 1,
-                "maxItems": 48,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "startTime": {
-                      "type": "string",
-                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                    },
-                    "endTime": {
-                      "type": "string",
-                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                    },
-                    "isOpen": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "startTime",
-                    "endTime"
-                  ]
-                }
-              },
-              "notes": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "required": [
-              "dates",
-              "slots"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "startDate": {
-                "type": "string",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-              },
-              "endDate": {
-                "type": "string",
-                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
-              },
-              "weekdays": {
-                "minItems": 1,
-                "maxItems": 7,
-                "type": "array",
-                "items": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 6
-                }
-              },
-              "slots": {
-                "minItems": 1,
-                "maxItems": 48,
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "startTime": {
-                      "type": "string",
-                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                    },
-                    "endTime": {
-                      "type": "string",
-                      "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
-                    },
-                    "isOpen": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "startTime",
-                    "endTime"
-                  ]
-                }
-              },
-              "notes": {
-                "nullable": true,
-                "type": "string"
-              }
-            },
-            "required": [
-              "startDate",
-              "endDate",
-              "slots"
-            ]
-          }
-        ]
-      },
       "updateStudioBookingStatusSchema": {
         "type": "object",
         "properties": {
@@ -21206,13 +20561,17 @@
             "nullable": true,
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "deprecated": true,
+            "description": "Legacy stored availability reference. Use bookingDate and bookedStartTime for generated availability."
           },
           "availabilitySlotId": {
             "nullable": true,
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "deprecated": true,
+            "description": "Legacy stored availability reference. Use bookingDate and bookedStartTime for generated availability."
           },
           "inspirationIds": {
             "maxItems": 100,
@@ -21244,6 +20603,18 @@
             "nullable": true,
             "type": "string",
             "maxLength": 10000
+          },
+          "bookingDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "Studio-local date selected from GET /api/studio/availability."
+          },
+          "bookedStartTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "nullable": true,
+            "description": "Studio-local start time, normally an hourly HH:00 value from public availability."
           }
         }
       },
@@ -22021,81 +21392,6 @@
           "sortOrder",
           "services",
           "moods",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "StudioAvailabilitySlot": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "startTime": {
-            "type": "string"
-          },
-          "endTime": {
-            "type": "string"
-          },
-          "isOpen": {
-            "type": "boolean"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "startTime",
-          "endTime",
-          "isOpen",
-          "createdAt",
-          "updatedAt"
-        ]
-      },
-      "StudioAvailabilityDate": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "date": {
-            "type": "string",
-            "format": "date"
-          },
-          "isOpen": {
-            "type": "boolean"
-          },
-          "notes": {
-            "type": "string",
-            "nullable": true
-          },
-          "slots": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StudioAvailabilitySlot"
-            }
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "date",
-          "isOpen",
-          "notes",
-          "slots",
           "createdAt",
           "updatedAt"
         ]
@@ -26616,6 +25912,156 @@
           "slug",
           "imageUrl",
           "additionalPrice"
+        ]
+      },
+      "createAvailabilityBlockSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "additionalProperties": false
+      },
+      "updateAvailabilityBlockSchema": {
+        "type": "object",
+        "properties": {
+          "isBlocked": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "minProperties": 1,
+        "additionalProperties": false
+      },
+      "StudioAvailabilityBlock": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "isBlocked": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "notes",
+          "isBlocked",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "PublicStudioAvailability": {
+        "type": "object",
+        "properties": {
+          "unavailableDates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicStudioUnavailableDate"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioHourlyAvailability"
+            }
+          }
+        },
+        "required": [
+          "unavailableDates",
+          "slots"
+        ]
+      },
+      "PublicStudioUnavailableDate": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "date",
+          "notes"
+        ]
+      },
+      "StudioHourlyAvailability": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "startTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):00$"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):00$"
+          },
+          "capacity": {
+            "type": "integer",
+            "enum": [
+              4
+            ]
+          },
+          "bookedCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remainingCapacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "isAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "date",
+          "startTime",
+          "endTime",
+          "capacity",
+          "bookedCount",
+          "remainingCapacity",
+          "isAvailable"
         ]
       }
     }

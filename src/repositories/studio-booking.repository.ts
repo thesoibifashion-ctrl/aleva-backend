@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
+import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
 import type {
   AdminStudioBookingFilters, StudioBooking, SubmittedStudioBookingStatus,
   UpdateStudioBookingDraftInput,
@@ -39,6 +40,7 @@ function nullableNumber(value: unknown): number | null { return value === null |
 function mapBooking(row: Record<string, unknown>): StudioBooking {
   const hasDate = row['detail_date_id'] !== null && row['detail_date_id'] !== undefined;
   const hasSlot = row['detail_slot_id'] !== null && row['detail_slot_id'] !== undefined;
+  const hasBookingDate = row['booking_date'] !== null && row['booking_date'] !== undefined;
   const inspirationRows = (row['inspirations'] as Record<string, unknown>[] | null) ?? [];
   return {
     id: row['id'] as string,
@@ -61,12 +63,12 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
       estimatedPhotoCount: nullableNumber(row['service_estimated_photo_count']),
       coverImageUrl: (row['service_cover_image_url'] as string | null) ?? null,
     } : null,
-    schedule: hasDate || hasSlot ? {
+    schedule: hasDate || hasSlot || hasBookingDate ? {
       dateId: hasDate ? row['detail_date_id'] as string : null,
-      date: hasDate ? dateString(row['schedule_date']) : null,
+      date: hasBookingDate || hasDate ? dateString(row['schedule_date']) : null,
       slotId: hasSlot ? row['detail_slot_id'] as string : null,
-      startTime: hasSlot ? String(row['slot_start_time']) : null,
-      endTime: hasSlot ? String(row['slot_end_time']) : null,
+      startTime: row['booked_start_time'] ? String(row['slot_start_time']) : hasSlot ? String(row['slot_start_time']) : null,
+      endTime: row['booked_end_time'] ? String(row['slot_end_time']) : hasSlot ? String(row['slot_end_time']) : null,
     } : null,
     preferredLocation: (row['preferred_location'] as string | null) ?? null,
     numberOfPeople: nullableNumber(row['number_of_people']),
@@ -167,13 +169,27 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
     const previousServiceId = (currentResult.rows[0] as { service_id: string | null }).service_id;
     const previousDateId = (currentResult.rows[0] as { availability_date_id: string | null }).availability_date_id;
     const columns: Record<string, string> = {
-      serviceId: 'service_id', availabilityDateId: 'availability_date_id', availabilitySlotId: 'availability_slot_id',
+      serviceId: 'service_id', bookingDate: 'booking_date', bookedStartTime: 'booked_start_time',
+      availabilityDateId: 'availability_date_id', availabilitySlotId: 'availability_slot_id',
       preferredLocation: 'preferred_location', numberOfPeople: 'number_of_people', specialRequests: 'special_requests', additionalNotes: 'additional_notes',
     };
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {
       const value = input[key as keyof UpdateStudioBookingDraftInput];
-      if (value !== undefined) { values.push(value); updates.push(`${column} = $${values.length}`); }
+      if (value !== undefined) {
+        values.push(value);
+        updates.push(`${column} = $${values.length}${key === 'bookingDate' ? '::date' : key === 'bookedStartTime' ? '::time' : ''}`);
+      }
+    }
+    if (input.bookingDate !== undefined) {
+      values.push(null); updates.push(`availability_date_id = $${values.length}`);
+      values.push(null); updates.push(`availability_slot_id = $${values.length}`);
+      if (input.bookedStartTime === undefined) { values.push(null); updates.push(`booked_start_time = $${values.length}`); }
+    }
+    if (input.availabilityDateId !== undefined) {
+      values.push(null); updates.push(`booking_date = $${values.length}`);
+      values.push(null); updates.push(`booked_start_time = $${values.length}`);
+      values.push(null); updates.push(`booked_end_time = $${values.length}`);
     }
     if (input.availabilityDateId !== undefined && input.availabilityDateId !== previousDateId && input.availabilitySlotId === undefined) {
       values.push(null); updates.push(`availability_slot_id = $${values.length}`);
@@ -205,47 +221,52 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     const dateId = draft['availability_date_id'] as string | null;
     const slotId = draft['availability_slot_id'] as string | null;
     if (!serviceId) throw AppError.badRequest('Select a Studio service before submitting');
-    if (!dateId || !slotId) throw AppError.badRequest('Select an available date and time slot before submitting');
+    let bookingDate = draft['booking_date'] ? dateString(draft['booking_date']) : null;
+    let startTime = draft['booked_start_time'] ? String(draft['booked_start_time']).slice(0, 5) : null;
+    if ((!bookingDate || !startTime) && dateId && slotId) {
+      const legacySlot = await client.query(`SELECT d.availability_date, d.is_open AS date_open,
+          s.start_time, s.end_time, s.is_open AS slot_open
+        FROM studio_availability_dates d JOIN studio_availability_slots s ON s.availability_date_id = d.id
+        WHERE d.id = $1 AND s.id = $2`, [dateId, slotId]);
+      if (legacySlot.rows[0]) {
+        const legacy = legacySlot.rows[0] as Record<string, unknown>;
+        if (!(legacy['date_open'] as boolean) || !(legacy['slot_open'] as boolean)) throw AppError.conflict('The selected date or time is no longer available');
+        bookingDate = dateString(legacy['availability_date']);
+        startTime = String(legacy['start_time']).slice(0, 5);
+      }
+    }
+    if (!bookingDate || !startTime) throw AppError.badRequest('Select an available date and hourly start time before submitting');
     if (!(draft['preferred_location'] as string | null)?.trim()) throw AppError.badRequest('Preferred location is required');
     if (!draft['number_of_people']) throw AppError.badRequest('Number of people is required');
 
     const serviceResult = await client.query(`SELECT id, duration_minutes FROM studio_services WHERE id = $1 AND is_active = true FOR SHARE`, [serviceId]);
     if (!serviceResult.rows.length) throw AppError.conflict('The selected Studio service is no longer active');
 
-    // This row lock serializes every submission for the calendar date across all services.
-    const dateResult = await client.query(`SELECT id, availability_date, is_open FROM studio_availability_dates WHERE id = $1 FOR UPDATE`, [dateId]);
-    if (!dateResult.rows[0]) throw AppError.conflict('The selected availability date no longer exists');
-    const dateRow = dateResult.rows[0] as Record<string, unknown>;
-    if (!(dateRow['is_open'] as boolean)) throw AppError.conflict('The selected availability date is closed');
+    await lockAvailabilityDate(client, bookingDate);
+    const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [bookingDate]);
+    if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) throw AppError.conflict('The selected date is blocked by the studio');
+    if (await findAvailabilityBlock(client, bookingDate)) throw AppError.conflict('The selected date is blocked by the studio');
 
-    // Take the slot lock only after the date lock, matching Task 2 availability edit lock order.
-    const slotResult = await client.query(`SELECT id, to_char(start_time, 'HH24:MI') AS start_time,
-      to_char(end_time, 'HH24:MI') AS end_time, is_open
-      FROM studio_availability_slots WHERE id = $1 AND availability_date_id = $2 FOR UPDATE`, [slotId, dateId]);
-    if (!slotResult.rows[0] || !((slotResult.rows[0] as Record<string, unknown>)['is_open'] as boolean)) {
-      throw AppError.conflict('The selected time slot is no longer available');
+    const [hourText, minuteText] = startTime.split(':');
+    const hour = Number(hourText); const minute = Number(minuteText);
+    const weekday = new Date(`${bookingDate}T00:00:00.000Z`).getUTCDay();
+    const openingHour = weekday === 0 ? 13 : 9;
+    if (!Number.isInteger(hour) || minute !== 0 || hour < openingHour || hour >= 18) {
+      throw AppError.conflict('The selected time is outside the studio working hours');
     }
-    const selectedSlot = slotResult.rows[0] as Record<string, unknown>;
-    const durationMinutes = (serviceResult.rows[0] as { duration_minutes: number | null }).duration_minutes;
-    const slotMinutes = (time: unknown) => {
-      const [hours, minutes] = String(time).split(':').map(Number);
-      return (hours ?? 0) * 60 + (minutes ?? 0);
-    };
-    if (durationMinutes !== null && slotMinutes(selectedSlot['end_time']) - slotMinutes(selectedSlot['start_time']) < durationMinutes) {
-      throw AppError.conflict('The selected time slot is shorter than the service duration');
-    }
+    const durationMinutes = (serviceResult.rows[0] as { duration_minutes: number | null }).duration_minutes ?? 60;
+    const endMinute = hour * 60 + durationMinutes;
+    if (endMinute > 19 * 60) throw AppError.conflict('The selected service does not fit within the studio working hours');
+    const endTime = `${String(Math.floor(endMinute / 60)).padStart(2, '0')}:${String(endMinute % 60).padStart(2, '0')}`;
     const studioNow = getStudioDateAndTime();
-    const bookingDate = dateString(dateRow['availability_date']);
-    if (bookingDate < studioNow.date || (bookingDate === studioNow.date && String(selectedSlot['start_time']) <= studioNow.time)) {
+    if (bookingDate < studioNow.date || (bookingDate === studioNow.date && startTime <= studioNow.time)) {
       throw AppError.conflict('The selected date and time have passed');
     }
-
-    // Also lock by calendar date so date-row edits cannot split one day across two row locks.
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 731))', [bookingDate]);
-    const countResult = await client.query(`SELECT COUNT(*)::int AS count FROM studio_bookings
-      WHERE booking_date = $1::date AND submitted_at IS NOT NULL AND id <> $2`, [dateString(dateRow['availability_date']), id]);
-    if (Number((countResult.rows[0] as { count: number }).count) >= 2) {
-      throw AppError.conflict('The maximum of two Studio bookings for this date has been reached');
+    for (let occupiedHour = hour; occupiedHour < Math.ceil(endMinute / 60); occupiedHour++) {
+      const occupiedStart = `${String(occupiedHour).padStart(2, '0')}:00`;
+      const occupiedEnd = `${String(occupiedHour + 1).padStart(2, '0')}:00`;
+      const bookedCount = await countBookingsOverlappingHour(client, bookingDate, occupiedStart, occupiedEnd, id);
+      if (bookedCount >= 4) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity of 4`);
     }
 
     const selectedResult = await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id]);
@@ -264,8 +285,9 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     }
 
     await client.query(`UPDATE studio_bookings SET status = 'pending_review', submitted_at = now(),
+      availability_date_id = NULL, availability_slot_id = NULL,
       booking_date = $2::date, booked_start_time = $3::time, booked_end_time = $4::time WHERE id = $1`,
-    [id, bookingDate, selectedSlot['start_time'], selectedSlot['end_time']]);
+    [id, bookingDate, startTime, endTime]);
     const booking = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
     return booking;

@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 export const updateStudioBookingDraftSchema = z.object({
   serviceId: z.string().uuid().nullable().optional(),
+  bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }, 'bookingDate must be a valid YYYY-MM-DD date').nullable().optional(),
+  bookedStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'bookedStartTime must use 24-hour HH:mm format').nullable().optional(),
   availabilityDateId: z.string().uuid().nullable().optional(),
   availabilitySlotId: z.string().uuid().nullable().optional(),
   inspirationIds: z.array(z.string().uuid()).max(100).optional(),
@@ -9,4 +14,8 @@ export const updateStudioBookingDraftSchema = z.object({
   numberOfPeople: z.number().int().positive().nullable().optional(),
   specialRequests: z.string().trim().max(10_000).nullable().optional(),
   additionalNotes: z.string().trim().max(10_000).nullable().optional(),
-}).refine((value) => Object.keys(value).length > 0, 'At least one booking field is required');
+}).refine((value) => Object.keys(value).length > 0, 'At least one booking field is required')
+  .refine((value) => !(
+    (value.bookingDate !== undefined || value.bookedStartTime !== undefined) &&
+    (value.availabilityDateId !== undefined || value.availabilitySlotId !== undefined)
+  ), 'Use bookingDate/bookedStartTime or legacy availability IDs, not both');

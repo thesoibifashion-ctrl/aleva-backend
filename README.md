@@ -1145,21 +1145,18 @@ Inspirations use `kind: "photo_inspiration"` or `kind: "makeup_look"`. `price` i
 
 ### Studio availability
 
-Availability is configured studio-wide using local calendar dates and 24-hour `HH:mm` times. `STUDIO_TIME_ZONE` controls the local cutoff for past dates and same-day slots, defaulting to `Africa/Lagos`. No weekday is closed by default. Public availability requires an inclusive date range and returns only future dates and open slots that have not started. Admins can create one date at a time, bulk-create explicit dates or a date range (optionally restricted by weekdays, where Sunday is `0`), update dates, add slots, and edit or close/reopen slots.
+Availability is generated from the studio-local working schedule; dates and slots do not need to be pre-created. Monday–Saturday runs 09:00–19:00 and Sunday runs 13:00–19:00, in 60-minute start-time increments. `STUDIO_TIME_ZONE` controls the studio-local calendar and past-time cutoff, defaulting to `Africa/Lagos`. Each hour has a capacity of four bookings. Only bookings with `submitted_at` set and status `pending_review`, `in_progress`, or `completed` reserve capacity; drafts do not.
 
 - `GET /api/studio/availability?from=YYYY-MM-DD&to=YYYY-MM-DD`
-- `GET /api/admin/studio/availability?from=YYYY-MM-DD&to=YYYY-MM-DD&isOpen=true|false`
-- `POST /api/admin/studio/availability/dates`
-- `POST /api/admin/studio/availability/bulk`
-- `PATCH /api/admin/studio/availability/dates/:id`
-- `POST /api/admin/studio/availability/dates/:id/slots`
-- `PATCH /api/admin/studio/availability/slots/:id`
+- `GET /api/admin/studio/availability?from=YYYY-MM-DD&to=YYYY-MM-DD` lists explicitly blocked dates.
+- `POST /api/admin/studio/availability/dates` blocks a date with `{ "date": "2026-12-04", "notes": "Private event" }` (`notes` is optional and nullable).
+- `PATCH /api/admin/studio/availability/dates/:id` updates a note or reopens a date with `{ "isBlocked": false }`.
 
-Bulk creation skips dates that already have an availability record and reports created and skipped counts. Slot intervals on a date cannot overlap. The booking submission flow enforces the two-bookings-per-calendar-date limit; availability slots do not have separate capacity counters. Apply migration `032_studio_availability.sql` after migration 031.
+Public GET requires both inclusive date bounds, spanning at most 366 dates. Its `data` contains `unavailableDates` (only admin-blocked dates) and generated `slots` with `date`, `startTime`, `endTime`, `capacity`, `bookedCount`, `remainingCapacity`, and `isAvailable`. Blocked dates have no generated slots in the response. Full dates are not admin-blocked: their hourly slots remain present with zero remaining capacity. Admin block endpoints require an admin or super-admin token. Manual date creation, bulk date creation, and manual slot creation/editing are not supported by this availability model. Apply migrations 031–040 in order.
 
 ### Studio booking drafts and submission
 
-Studio booking endpoints require an authenticated customer token. Drafts are owned by the customer account, can be retrieved from another device through the draft list, and are separate from submitted bookings. Draft updates accept the selected `serviceId`, `inspirationIds`, `availabilityDateId`, `availabilitySlotId`, `preferredLocation`, `numberOfPeople`, `specialRequests`, and `additionalNotes` as progressive fields.
+Studio booking endpoints require an authenticated customer token. Drafts are owned by the customer account, can be retrieved from another device through the draft list, and are separate from submitted bookings. Draft updates accept `bookingDate` and `bookedStartTime` selected from the generated public availability response, along with `serviceId`, `inspirationIds`, `preferredLocation`, `numberOfPeople`, `specialRequests`, and `additionalNotes` as progressive fields. Legacy availability ID fields are accepted for existing drafts.
 
 - `GET /api/studio/bookings/drafts` lists the authenticated customer's drafts.
 - `POST /api/studio/bookings/drafts` creates a draft.
@@ -1169,7 +1166,7 @@ Studio booking endpoints require an authenticated customer token. Drafts are own
 - `GET /api/studio/bookings/:id` retrieves an owned submitted booking.
 - `GET /api/studio/bookings` lists the authenticated customer's submitted booking history.
 
-Submission changes status to `pending_review`. It revalidates the active service, open date and slot, service-linked active inspirations, required session location and attendee count, and the two-bookings-per-local-calendar-date limit. If a service has a configured duration, its selected slot must be at least that long. Availability edits and submissions lock the date before the slot; an advisory transaction lock also serializes capacity by calendar date. A unique partial index prevents a slot from being claimed by two submitted bookings. Submitted schedules and makeup-look prices are stored as snapshots. Apply migration `033_studio_bookings.sql` after migration 032.
+Submission changes status to `pending_review`. It revalidates the active service, admin block state, studio working hours, hourly capacity, service-linked active inspirations, required session location and attendee count. The service duration determines the booking end time and must fit within working hours. A transaction-scoped advisory lock serializes booking submissions and block changes for a date before capacity is counted, preventing concurrent submissions from exceeding four reservations in an hour. Submitted schedules and makeup-look prices are stored as snapshots. Migrations 033–040 update booking lifecycle and capacity constraints.
 
 Admin and super-admin booking management endpoints are under `/api/admin/studio`:
 
@@ -1177,7 +1174,7 @@ Admin and super-admin booking management endpoints are under `/api/admin/studio`
 - `GET /bookings/:id` retrieves one submitted booking with customer, service, inspiration, price snapshot, session, and schedule details.
 - `PATCH /bookings/:id/status` updates a submitted booking status with `{ "status": "in_progress" }`.
 
-Supported submitted statuses are `pending_review` (initial), `in_progress`, and `completed`. Admin updates accept these values without imposing transition rules. There are no confirmation, cancellation, or payment statuses. Customers use `GET /api/studio/bookings` and `GET /api/studio/bookings/:id` for their own submitted history and details; ownership is enforced on each query. Apply migration `034_studio_booking_statuses.sql` after migration 033.
+Supported submitted statuses are `pending_review` (initial), `in_progress`, and `completed`. Admin updates accept these values without imposing transition rules. There are no confirmation, cancellation, or payment statuses. Customers use `GET /api/studio/bookings` and `GET /api/studio/bookings/:id` for their own submitted history and details; ownership is enforced on each query. Apply migration `034_studio_booking_statuses.sql` after migration 033, followed by the later migrations in order.
 
 ### Studio booking galleries
 
