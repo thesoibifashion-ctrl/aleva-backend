@@ -9,7 +9,7 @@ import type {
 const serviceFields = `id, name, slug, description, tagline, starting_price, duration_minutes,
   estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active,
   sort_order, created_at, updated_at`;
-const moodFields = 'id, name, slug, description, image_url, is_active, created_at, updated_at';
+const moodFields = 'id, name, slug, description, image_url, additional_price, is_active, created_at, updated_at';
 const inspirationFields = `id, title, description, image_url, image_public_id, kind, price,
   is_active, sort_order, created_at, updated_at`;
 
@@ -25,6 +25,11 @@ function service(row: Record<string, unknown>): StudioService {
     coverImageUrl: (row['cover_image_url'] as string | null) ?? null,
     coverImagePublicId: (row['cover_image_public_id'] as string | null) ?? null,
     metadata: (row['metadata'] as Record<string, unknown>) ?? {}, isActive: row['is_active'] as boolean,
+    moods: ((row['moods'] as Record<string, unknown>[] | null) ?? []).map((item) => ({
+      id: item['id'] as string, name: item['name'] as string, slug: item['slug'] as string,
+      imageUrl: (item['imageUrl'] as string | null) ?? null,
+      additionalPrice: item['additionalPrice'] === null ? null : Number(item['additionalPrice']),
+    })),
     sortOrder: Number(row['sort_order']), createdAt: date(row['created_at']), updatedAt: date(row['updated_at']),
   };
 }
@@ -32,7 +37,9 @@ function mood(row: Record<string, unknown>): StudioMood {
   return {
     id: row['id'] as string, name: row['name'] as string, slug: row['slug'] as string,
     description: (row['description'] as string | null) ?? null,
-    imageUrl: (row['image_url'] as string | null) ?? null, isActive: row['is_active'] as boolean,
+    imageUrl: (row['image_url'] as string | null) ?? null,
+    additionalPrice: row['additional_price'] === null ? null : Number(row['additional_price']),
+    isActive: row['is_active'] as boolean,
     createdAt: date(row['created_at']), updatedAt: date(row['updated_at']),
   };
 }
@@ -54,45 +61,81 @@ const inspirationSelect = `SELECT i.${inspirationFields.split(', ').join(', i.')
     FROM studio_service_inspirations si JOIN studio_services s ON s.id = si.service_id
     WHERE si.inspiration_id = i.id), '[]'::json) AS services,
   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'slug', m.slug,
-    'description', m.description, 'image_url', m.image_url, 'is_active', m.is_active, 'created_at', m.created_at, 'updated_at', m.updated_at) ORDER BY m.name)
+    'description', m.description, 'image_url', m.image_url, 'additional_price', m.additional_price,
+    'is_active', m.is_active, 'created_at', m.created_at, 'updated_at', m.updated_at) ORDER BY m.name)
     FROM studio_inspiration_moods im JOIN studio_moods m ON m.id = im.mood_id
     WHERE im.inspiration_id = i.id AND m.is_active = true), '[]'::json) AS moods
   FROM studio_inspirations i`;
 
+const serviceSelect = `SELECT s.${serviceFields.split(', ').join(', s.')},
+  COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'slug', m.slug,
+    'imageUrl', m.image_url, 'additionalPrice', sm.additional_price) ORDER BY m.name)
+    FROM studio_service_moods sm JOIN studio_moods m ON m.id = sm.mood_id
+    WHERE sm.service_id = s.id), '[]'::json) AS moods
+  FROM studio_services s`;
+
 export async function listServices(activeOnly = false): Promise<StudioService[]> {
-  const result = await pool.query(`SELECT ${serviceFields} FROM studio_services ${activeOnly ? 'WHERE is_active = true' : ''} ORDER BY sort_order, name`);
+  const result = await pool.query(`${serviceSelect} ${activeOnly ? 'WHERE s.is_active = true' : ''} ORDER BY s.sort_order, s.name`);
   return (result.rows as Record<string, unknown>[]).map(service);
 }
 export async function findServiceBySlug(slug: string, activeOnly = true): Promise<StudioService | null> {
-  const result = await pool.query(`SELECT ${serviceFields} FROM studio_services WHERE slug = $1 ${activeOnly ? 'AND is_active = true' : ''}`, [slug]);
+  const result = await pool.query(`${serviceSelect} WHERE s.slug = $1 ${activeOnly ? 'AND s.is_active = true' : ''}`, [slug]);
   return result.rows[0] ? service(result.rows[0] as Record<string, unknown>) : null;
 }
 export async function findServiceById(id: string): Promise<StudioService | null> {
-  const result = await pool.query(`SELECT ${serviceFields} FROM studio_services WHERE id = $1`, [id]);
+  const result = await pool.query(`${serviceSelect} WHERE s.id = $1`, [id]);
   return result.rows[0] ? service(result.rows[0] as Record<string, unknown>) : null;
 }
 export async function createService(input: CreateStudioServiceInput): Promise<StudioService> {
-  const result = await pool.query(
-    `INSERT INTO studio_services (name, slug, description, tagline, starting_price, duration_minutes,
-      estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active, sort_order)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${serviceFields}`,
-    [input.name, input.slug, input.description ?? null, input.tagline ?? null, input.startingPrice ?? null,
-      input.durationMinutes ?? null, input.estimatedPhotoCount ?? null, input.coverImageUrl ?? null,
-      input.coverImagePublicId ?? null, JSON.stringify(input.metadata ?? {}), input.isActive ?? true, input.sortOrder ?? 0],
-  );
-  return service(result.rows[0] as Record<string, unknown>);
+  return withClient(async (client) => {
+    const result = await client.query(
+      `INSERT INTO studio_services (name, slug, description, tagline, starting_price, duration_minutes,
+        estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${serviceFields}`,
+      [input.name, input.slug, input.description ?? null, input.tagline ?? null, input.startingPrice ?? null,
+        input.durationMinutes ?? null, input.estimatedPhotoCount ?? null, input.coverImageUrl ?? null,
+        input.coverImagePublicId ?? null, JSON.stringify(input.metadata ?? {}), input.isActive ?? true, input.sortOrder ?? 0],
+    );
+    const id = (result.rows[0] as { id: string }).id;
+    if (input.moods !== undefined) await replaceServiceMoods(client, id, input.moods);
+    const saved = await getService(client, id);
+    if (!saved) throw new Error('Created service was not found');
+    return saved;
+  });
 }
 export async function updateService(id: string, input: UpdateStudioServiceInput): Promise<StudioService | null> {
   const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', tagline: 'tagline', startingPrice: 'starting_price', durationMinutes: 'duration_minutes', estimatedPhotoCount: 'estimated_photo_count', coverImageUrl: 'cover_image_url', coverImagePublicId: 'cover_image_public_id', metadata: 'metadata', isActive: 'is_active', sortOrder: 'sort_order' };
-  const values: unknown[] = []; const updates: string[] = [];
-  for (const [key, column] of Object.entries(columns)) {
-    const value = input[key as keyof UpdateStudioServiceInput];
-    if (value !== undefined) { values.push(key === 'metadata' ? JSON.stringify(value) : value); updates.push(`${column} = $${values.length}${key === 'metadata' ? '::jsonb' : ''}`); }
-  }
-  if (!updates.length) return findServiceById(id);
-  values.push(id);
-  const result = await pool.query(`UPDATE studio_services SET ${updates.join(', ')} WHERE id = $${values.length} RETURNING ${serviceFields}`, values);
+  return withClient(async (client) => {
+    const values: unknown[] = []; const updates: string[] = [];
+    for (const [key, column] of Object.entries(columns)) {
+      const value = input[key as keyof UpdateStudioServiceInput];
+      if (value !== undefined) { values.push(key === 'metadata' ? JSON.stringify(value) : value); updates.push(`${column} = $${values.length}${key === 'metadata' ? '::jsonb' : ''}`); }
+    }
+    if (updates.length) {
+      values.push(id);
+      const result = await client.query(`UPDATE studio_services SET ${updates.join(', ')} WHERE id = $${values.length} RETURNING id`, values);
+      if (!result.rows.length) return null;
+    } else if (!(await getService(client, id))) return null;
+    if (input.moods !== undefined) await replaceServiceMoods(client, id, input.moods);
+    return getService(client, id);
+  });
+}
+
+async function getService(clientOrPool: PoolClient | typeof pool, id: string): Promise<StudioService | null> {
+  const result = await clientOrPool.query(`${serviceSelect} WHERE s.id = $1`, [id]);
   return result.rows[0] ? service(result.rows[0] as Record<string, unknown>) : null;
+}
+
+async function replaceServiceMoods(client: PoolClient, serviceId: string, moods: CreateStudioServiceInput['moods']): Promise<void> {
+  await client.query('DELETE FROM studio_service_moods WHERE service_id = $1', [serviceId]);
+  if (!moods?.length) return;
+  const values: unknown[] = [];
+  const rows = moods.map((item, index) => {
+    values.push(serviceId, item.id, item.additionalPrice);
+    const offset = index * 3;
+    return `($${offset + 1}, $${offset + 2}, $${offset + 3})`;
+  });
+  await client.query(`INSERT INTO studio_service_moods (service_id, mood_id, additional_price) VALUES ${rows.join(', ')}`, values);
 }
 
 export async function listMoods(activeOnly = false): Promise<StudioMood[]> {
@@ -100,12 +143,12 @@ export async function listMoods(activeOnly = false): Promise<StudioMood[]> {
   return (result.rows as Record<string, unknown>[]).map(mood);
 }
 export async function createMood(input: CreateStudioMoodInput): Promise<StudioMood> {
-  const result = await pool.query(`INSERT INTO studio_moods (name, slug, description, image_url, is_active) VALUES ($1,$2,$3,$4,$5) RETURNING ${moodFields}`,
-    [input.name, input.slug, input.description ?? null, input.imageUrl ?? null, input.isActive ?? true]);
+  const result = await pool.query(`INSERT INTO studio_moods (name, slug, description, image_url, additional_price, is_active) VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${moodFields}`,
+    [input.name, input.slug, input.description ?? null, input.imageUrl ?? null, input.additionalPrice ?? null, input.isActive ?? true]);
   return mood(result.rows[0] as Record<string, unknown>);
 }
 export async function updateMood(id: string, input: UpdateStudioMoodInput): Promise<StudioMood | null> {
-  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', imageUrl: 'image_url', isActive: 'is_active' };
+  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', imageUrl: 'image_url', additionalPrice: 'additional_price', isActive: 'is_active' };
   const values: unknown[] = []; const updates: string[] = [];
   for (const [key, column] of Object.entries(columns)) { const value = input[key as keyof UpdateStudioMoodInput]; if (value !== undefined) { values.push(value); updates.push(`${column} = $${values.length}`); } }
   if (!updates.length) return null;

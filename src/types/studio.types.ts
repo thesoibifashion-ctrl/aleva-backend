@@ -10,10 +10,19 @@ export interface StudioService {
   coverImageUrl: string | null;
   coverImagePublicId: string | null;
   metadata: Record<string, unknown>;
+  moods: StudioServiceMood[];
   isActive: boolean;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface StudioServiceMood {
+  id: string;
+  name: string;
+  slug: string;
+  imageUrl: string | null;
+  additionalPrice: number | null;
 }
 
 export interface StudioMood {
@@ -22,6 +31,7 @@ export interface StudioMood {
   slug: string;
   description: string | null;
   imageUrl: string | null;
+  additionalPrice: number | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -48,9 +58,11 @@ export interface CreateStudioServiceInput {
   startingPrice?: number | null; durationMinutes?: number | null; estimatedPhotoCount?: number | null;
   coverImageUrl?: string | null; coverImagePublicId?: string | null;
   metadata?: Record<string, unknown>; isActive?: boolean; sortOrder?: number;
+  moods?: StudioServiceMoodInput[];
 }
+export interface StudioServiceMoodInput extends StudioServiceMood {}
 export type UpdateStudioServiceInput = Partial<CreateStudioServiceInput>;
-export interface CreateStudioMoodInput { name: string; slug: string; description?: string | null; imageUrl?: string | null; isActive?: boolean }
+export interface CreateStudioMoodInput { name: string; slug: string; description?: string | null; imageUrl?: string | null; additionalPrice?: number | null; isActive?: boolean }
 export type UpdateStudioMoodInput = Partial<CreateStudioMoodInput>;
 export interface CreateStudioInspirationInput {
   title: string;

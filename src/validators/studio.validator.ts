@@ -2,6 +2,17 @@ import { z } from 'zod';
 
 const nullableNonNegative = z.number().finite().min(0).nullable().optional();
 const nullablePositiveInt = z.number().int().positive().nullable().optional();
+const serviceMood = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  imageUrl: z.string().url().nullable(),
+  additionalPrice: z.number().finite().min(0).nullable(),
+});
+const serviceMoods = z.array(serviceMood).superRefine((moods, ctx) => {
+  const ids = moods.map(({ id }) => id);
+  if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', message: 'Mood IDs must be unique' });
+});
 
 export const createStudioServiceSchema = z.object({
   name: z.string().trim().min(1).max(255),
@@ -16,6 +27,7 @@ export const createStudioServiceSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).optional(),
+  moods: serviceMoods.optional(),
 });
 export const updateStudioServiceSchema = createStudioServiceSchema.partial().refine((v) => Object.keys(v).length > 0);
 
@@ -24,6 +36,7 @@ export const createStudioMoodSchema = z.object({
   slug: z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   description: z.string().trim().nullable().optional(),
   imageUrl: z.string().url().nullable().optional(),
+  additionalPrice: nullableNonNegative,
   isActive: z.boolean().optional(),
 });
 export const updateStudioMoodSchema = createStudioMoodSchema.partial().refine((v) => Object.keys(v).length > 0);

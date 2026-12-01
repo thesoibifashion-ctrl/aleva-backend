@@ -21459,6 +21459,41 @@
             "minimum": 0,
             "maximum": 9007199254740991,
             "default": 0
+          },
+          "moods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "imageUrl": {
+                  "type": "string",
+                  "format": "uri",
+                  "nullable": true
+                },
+                "additionalPrice": {
+                  "type": "number",
+                  "minimum": 0,
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "slug",
+                "imageUrl",
+                "additionalPrice"
+              ]
+            }
           }
         },
         "required": [
@@ -21528,6 +21563,41 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "moods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "imageUrl": {
+                  "type": "string",
+                  "format": "uri",
+                  "nullable": true
+                },
+                "additionalPrice": {
+                  "type": "number",
+                  "minimum": 0,
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "slug",
+                "imageUrl",
+                "additionalPrice"
+              ]
+            }
           }
         }
       },
@@ -21556,6 +21626,11 @@
           "imageUrl": {
             "type": "string",
             "format": "uri",
+            "nullable": true
+          },
+          "additionalPrice": {
+            "type": "number",
+            "minimum": 0,
             "nullable": true
           }
         },
@@ -21588,6 +21663,11 @@
           "imageUrl": {
             "type": "string",
             "format": "uri",
+            "nullable": true
+          },
+          "additionalPrice": {
+            "type": "number",
+            "minimum": 0,
             "nullable": true
           }
         }
@@ -21779,6 +21859,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "moods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioServiceMood"
+            }
           }
         },
         "required": [
@@ -21796,7 +21882,8 @@
           "isActive",
           "sortOrder",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "moods"
         ]
       },
       "StudioMood": {
@@ -21830,6 +21917,11 @@
             "type": "string",
             "format": "uri",
             "nullable": true
+          },
+          "additionalPrice": {
+            "type": "number",
+            "minimum": 0,
+            "nullable": true
           }
         },
         "required": [
@@ -21839,7 +21931,8 @@
           "description",
           "isActive",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "additionalPrice"
         ]
       },
       "StudioInspiration": {
@@ -26493,6 +26586,36 @@
           "isActive",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "StudioServiceMood": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "additionalPrice": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "imageUrl",
+          "additionalPrice"
         ]
       }
     }
