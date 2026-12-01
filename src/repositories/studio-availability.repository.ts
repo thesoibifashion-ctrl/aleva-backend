@@ -27,7 +27,8 @@ async function lockDate(client: PoolClient, date: string): Promise<void> {
 }
 
 export async function listAvailabilityBlocks(filter: AvailabilityDateFilter): Promise<StudioAvailabilityBlock[]> {
-  const result = await pool.query(`SELECT id, availability_date, notes, is_open, created_at, updated_at
+  const result = await pool.query(`SELECT id, to_char(availability_date, 'YYYY-MM-DD') AS availability_date,
+      notes, is_open, created_at, updated_at
     FROM studio_availability_dates WHERE is_open = false
       AND availability_date >= $1::date AND availability_date <= $2::date
     ORDER BY availability_date`, [filter.from, filter.to]);
