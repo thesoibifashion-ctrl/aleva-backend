@@ -7,13 +7,14 @@ import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDa
 import type {
   AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBooking,
   StudioBookingItem, StudioBookingPayment, StudioBookingPaymentDecisionInput, SubmitStudioBookingPaymentProofInput,
-  SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput,
+  SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput, UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
 
 const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
   b.number_of_people, b.special_requests, b.additional_notes, b.items, b.booking_total,
+  b.email AS booking_email, b.phone_number AS booking_phone_number,
   b.makeup_start_date, b.makeup_start_time, b.makeup_end_date, b.makeup_end_time, b.created_at, b.updated_at,
   p.full_name AS customer_full_name, p.email AS customer_email, p.phone AS customer_phone,
   s.id AS detail_service_id, s.name AS service_name, s.slug AS service_slug,
@@ -80,6 +81,8 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
       }
       : null,
     payment,
+    email: (row['booking_email'] as string | null) ?? null,
+    phoneNumber: (row['booking_phone_number'] as string | null) ?? null,
     customer: {
       id: row['customer_id'] as string,
       fullName: row['customer_full_name'] as string,
@@ -306,14 +309,14 @@ export async function createDirectStudioBooking(
     const makeup = makeupSchedule(input.bookingDate, input.bookedStartTime, catalog.makeupDurationMinutes);
     await client.query(`INSERT INTO studio_bookings (
         id, customer_id, status, service_id, booking_date, booked_start_time, booked_end_time,
-        preferred_location, number_of_people, special_requests, additional_notes, submitted_at,
+        preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, submitted_at,
         items, booking_total, makeup_start_date, makeup_start_time, makeup_end_date, makeup_end_time
-      ) VALUES ($1, $2, 'pending_review', $3, $4::date, $5::time, $6::time, $7, $8, $9, $10,
-        now(), $11::jsonb, $12, $13::date, $14::time, $15::date, $16::time)`, [
+      ) VALUES ($1, $2, 'pending_review', $3, $4::date, $5::time, $6::time, $7, $8, $9, $10, $11, $12,
+        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time)`, [
       bookingId, customerId, input.serviceId, input.bookingDate, input.bookedStartTime, endTime,
       input.preferredLocation, input.numberOfPeople, input.specialRequests ?? null, input.additionalNotes ?? null,
-      JSON.stringify(catalog.items), catalog.total, makeup?.startDate ?? null, makeup?.startTime ?? null,
-      makeup?.endDate ?? null, makeup?.endTime ?? null,
+      input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
+      makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     await createStudioPaymentRecord(client, bookingId, catalog.total);
@@ -321,6 +324,102 @@ export async function createDirectStudioBooking(
     if (!booking) throw new Error('Created Studio booking was not found');
     await client.query('COMMIT');
     return booking;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
+}
+
+export async function updateSubmittedStudioBooking(
+  id: string,
+  customerId: string,
+  input: UpdateSubmittedStudioBookingInput,
+): Promise<StudioBooking | null> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time,
+        preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items
+      FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
+    const current = currentResult.rows[0] as Record<string, unknown> | undefined;
+    if (!current) { await client.query('ROLLBACK'); return null; }
+
+    const paymentResult = await client.query(`SELECT payment_status, receipt_url, receipt_public_id
+      FROM studio_booking_payments WHERE booking_id = $1 FOR UPDATE`, [id]);
+    const payment = paymentResult.rows[0] as { payment_status: string; receipt_url: string | null; receipt_public_id: string | null } | undefined;
+    if (!payment) throw AppError.conflict('Payment record is not available for this booking');
+    if (payment.receipt_url !== null || payment.receipt_public_id !== null) {
+      throw AppError.conflict('A Studio booking cannot be edited after payment proof has been uploaded');
+    }
+    if (payment.payment_status !== 'unpaid') throw AppError.conflict(`A booking with payment status ${payment.payment_status} cannot be edited`);
+
+    const serviceId = input.serviceId ?? current['service_id'] as string | null;
+    if (!serviceId) throw AppError.badRequest('Select a Studio service before updating the booking');
+    const bookingDate = input.bookingDate ?? dateString(current['booking_date']);
+    const bookedStartTime = input.bookedStartTime ?? String(current['booked_start_time']).slice(0, 5);
+    const preferredLocation = input.preferredLocation ?? current['preferred_location'] as string;
+    const numberOfPeople = input.numberOfPeople ?? Number(current['number_of_people']);
+    const specialRequests = input.specialRequests !== undefined ? input.specialRequests : current['special_requests'] as string | null;
+    const additionalNotes = input.notes !== undefined ? input.notes
+      : input.additionalNotes !== undefined ? input.additionalNotes : current['additional_notes'] as string | null;
+    const email = input.email ?? current['email'] as string | null;
+    const phoneNumber = input.phoneNumber ?? current['phone_number'] as string | null;
+
+    let inspirationIds = input.inspirationIds;
+    if (inspirationIds === undefined) {
+      const currentItems = Array.isArray(current['items']) ? current['items'] as StudioBookingItem[] : [];
+      inspirationIds = currentItems.some((item) => item.itemType === 'inspiration')
+        ? currentItems.filter((item) => item.itemType === 'inspiration').map((item) => item.originalId)
+        : ((await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id])).rows as { inspiration_id: string }[])
+          .map((row) => row.inspiration_id);
+    }
+    const currentItems = Array.isArray(current['items']) ? current['items'] as StudioBookingItem[] : [];
+    const makeupServiceIds = input.makeupServiceIds ?? currentItems
+      .filter((item) => item.itemType === 'makeup').map((item) => item.originalId);
+    const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, makeupServiceIds);
+
+    await lockAvailabilityDate(client, bookingDate);
+    const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [bookingDate]);
+    if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) throw AppError.conflict('The selected date is blocked by the studio');
+    if (await findAvailabilityBlock(client, bookingDate)) throw AppError.conflict('The selected date is blocked by the studio');
+
+    const [hourText, minuteText] = bookedStartTime.split(':');
+    const hour = Number(hourText); const minute = Number(minuteText);
+    const weekday = new Date(`${bookingDate}T00:00:00.000Z`).getUTCDay();
+    const openingHour = weekday === 0 ? 13 : 9;
+    if (!Number.isInteger(hour) || minute !== 0 || hour < openingHour || hour >= 18) {
+      throw AppError.conflict('The selected time is outside the studio working hours');
+    }
+    const startMinute = hour * 60 + minute;
+    const endMinute = startMinute + catalog.serviceDurationMinutes;
+    if (endMinute > 19 * 60) throw AppError.conflict('The selected service does not fit within the studio working hours');
+    const endTime = timeFromMinutes(endMinute);
+    const studioNow = getStudioDateAndTime();
+    if (bookingDate < studioNow.date || (bookingDate === studioNow.date && bookedStartTime <= studioNow.time)) {
+      throw AppError.conflict('The selected date and time have passed');
+    }
+    for (let occupiedHour = hour; occupiedHour < Math.ceil(endMinute / 60); occupiedHour++) {
+      const occupiedStart = `${String(occupiedHour).padStart(2, '0')}:00`;
+      const occupiedEnd = `${String(occupiedHour + 1).padStart(2, '0')}:00`;
+      const bookedCount = await countBookingsOverlappingHour(client, bookingDate, occupiedStart, occupiedEnd, id);
+      if (bookedCount >= 4) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity of 4`);
+    }
+
+    const makeup = makeupSchedule(bookingDate, bookedStartTime, catalog.makeupDurationMinutes);
+    await syncDraftInspirations(client, id, inspirationIds);
+    await client.query(`UPDATE studio_bookings SET service_id = $2, booking_date = $3::date,
+      booked_start_time = $4::time, booked_end_time = $5::time, availability_date_id = NULL,
+      availability_slot_id = NULL, preferred_location = $6, number_of_people = $7,
+      special_requests = $8, additional_notes = $9, email = $10, phone_number = $11,
+      items = $12::jsonb, booking_total = $13, makeup_start_date = $14::date,
+      makeup_start_time = $15::time, makeup_end_date = $16::date, makeup_end_time = $17::time
+      WHERE id = $1`, [id, serviceId, bookingDate, bookedStartTime, endTime, preferredLocation,
+      numberOfPeople, specialRequests, additionalNotes, email, phoneNumber, JSON.stringify(catalog.items), catalog.total,
+      makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null]);
+    await client.query(`UPDATE studio_booking_payments SET amount = $2 WHERE booking_id = $1`, [id, catalog.total]);
+    const updated = await loadBooking(client, id, customerId, true);
+    await client.query('COMMIT');
+    return updated;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -459,6 +558,7 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
       serviceId: 'service_id', bookingDate: 'booking_date', bookedStartTime: 'booked_start_time',
       availabilityDateId: 'availability_date_id', availabilitySlotId: 'availability_slot_id',
       preferredLocation: 'preferred_location', numberOfPeople: 'number_of_people', specialRequests: 'special_requests', additionalNotes: 'additional_notes',
+      email: 'email', phoneNumber: 'phone_number',
     };
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {

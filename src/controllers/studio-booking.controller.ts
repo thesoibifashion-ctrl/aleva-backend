@@ -8,11 +8,12 @@ import {
   getSubmittedStudioBookingAdmin, listAllSubmittedStudioBookings,
   listMyStudioBookingDrafts, listMySubmittedStudioBookings, setSubmittedStudioBookingStatus,
   reviewStudioBookingPayment, submitMyStudioBookingDraft, submitMyStudioBookingPaymentProof,
-  updateMyStudioBookingDraft,
+  updateMyStudioBookingDraft, updateMySubmittedStudioBooking,
 } from '../services/studio-booking.service.js';
 import {
   createDirectStudioBookingSchema, studioBookingPaymentDecisionSchema,
   submitStudioBookingPaymentProofSchema, updateStudioBookingDraftSchema,
+  updateSubmittedStudioBookingSchema,
 } from '../validators/studio-booking.validator.js';
 import { adminStudioBookingQuerySchema, updateStudioBookingStatusSchema } from '../validators/studio-booking-admin.validator.js';
 
@@ -54,6 +55,15 @@ export async function submitBookingPaymentProof(req: MaybeAuthenticatedRequest, 
     const parsed = submitStudioBookingPaymentProofSchema.safeParse(req.body);
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid payment proof');
     sendSuccess(res, 'Studio payment proof submitted for review', await submitMyStudioBookingPaymentProof(
+      customerId(req), req.params['id'] as string, parsed.data,
+    ));
+  } catch (error) { next(error); }
+}
+export async function updateBooking(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const parsed = updateSubmittedStudioBookingSchema.safeParse(req.body);
+    if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio booking update');
+    sendSuccess(res, 'Studio booking updated', await updateMySubmittedStudioBooking(
       customerId(req), req.params['id'] as string, parsed.data,
     ));
   } catch (error) { next(error); }

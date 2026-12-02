@@ -3,12 +3,14 @@ import {
   findStudioBookingDraft, findSubmittedStudioBooking,
   findSubmittedStudioBookingAdmin, listCustomerSubmittedStudioBookings,
   listStudioBookingDrafts, listSubmittedStudioBookingsAdmin, submitStudioBookingDraft,
-  submitStudioBookingPaymentProof, updateStudioBookingDraft, updateSubmittedStudioBookingStatus,
+  submitStudioBookingPaymentProof, updateStudioBookingDraft, updateSubmittedStudioBooking,
+  updateSubmittedStudioBookingStatus,
 } from '../repositories/studio-booking.repository.js';
 import { AppError } from '../utils/AppError.js';
 import type {
   AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBookingPaymentDecisionInput,
   SubmittedStudioBookingStatus, SubmitStudioBookingPaymentProofInput, UpdateStudioBookingDraftInput,
+  UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
 
 function handleBookingError(error: unknown): never {
@@ -50,6 +52,13 @@ export async function submitMyStudioBookingDraft(customerId: string, id: string)
 export async function submitMyStudioBookingPaymentProof(customerId: string, id: string, input: SubmitStudioBookingPaymentProofInput) {
   try {
     const booking = await submitStudioBookingPaymentProof(id, customerId, input);
+    if (!booking) throw AppError.notFound('Studio booking not found');
+    return booking;
+  } catch (error) { return handleBookingError(error); }
+}
+export async function updateMySubmittedStudioBooking(customerId: string, id: string, input: UpdateSubmittedStudioBookingInput) {
+  try {
+    const booking = await updateSubmittedStudioBooking(id, customerId, input);
     if (!booking) throw AppError.notFound('Studio booking not found');
     return booking;
   } catch (error) { return handleBookingError(error); }

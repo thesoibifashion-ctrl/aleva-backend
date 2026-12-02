@@ -15295,7 +15295,9 @@
                 "preferredLocation": "12 Example Street, Lagos",
                 "numberOfPeople": 1,
                 "specialRequests": "Please use a natural finish",
-                "additionalNotes": "I prefer a quiet environment"
+                "additionalNotes": "I prefer a quiet environment",
+                "email": "booking-contact@example.com",
+                "phoneNumber": "+2348012345678"
               }
             }
           }
@@ -15444,7 +15446,9 @@
                       }
                     ],
                     "createdAt": "2026-12-02T10:15:00.000Z",
-                    "updatedAt": "2026-12-02T10:15:00.000Z"
+                    "updatedAt": "2026-12-02T10:15:00.000Z",
+                    "email": "booking-contact@example.com",
+                    "phoneNumber": "+2348012345678"
                   }
                 }
               }
@@ -15999,6 +16003,123 @@
             "example": "550e8400-e29b-41d4-a716-446655440000"
           }
         ]
+      },
+      "patch": {
+        "tags": [
+          "Studio Bookings"
+        ],
+        "summary": "Update an existing submitted Studio booking",
+        "description": "Requires the owning customer Bearer JWT. Reprices and snapshots selected active catalogue items. Editing is blocked after a payment receipt has been attached.",
+        "operationId": "studio_booking_patch_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/updateSubmittedStudioBookingSchema"
+              },
+              "example": {
+                "serviceId": "2927f1be-4107-45e4-a397-93a6b451fd11",
+                "inspirationIds": [
+                  "9bfb20f7-4e85-4613-8844-035528cc56a4"
+                ],
+                "makeupServiceIds": [
+                  "a4d070d4-b4df-4d55-9775-4dd4f5a0b401"
+                ],
+                "bookingDate": "2026-12-10",
+                "bookedStartTime": "10:00",
+                "preferredLocation": "12 Example Street, Lagos",
+                "numberOfPeople": 2,
+                "notes": "Please call when you arrive",
+                "email": "booking-contact@example.com",
+                "phoneNumber": "+2348012345678"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated booking with the existing ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StudioBooking"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or selected catalogue items.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Bearer JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Booking not found for this customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Date/time is unavailable, capacity is exhausted, or receipt/payment state prevents editing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/studio/galleries": {
@@ -22010,6 +22131,16 @@
             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
             "nullable": true,
             "description": "Studio-local start time, normally an hourly HH:00 value from public availability."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 255
+          },
+          "phoneNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
           }
         }
       },
@@ -22986,6 +23117,15 @@
               }
             ],
             "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "phoneNumber": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -23005,7 +23145,9 @@
           "items",
           "total",
           "makeupSchedule",
-          "payment"
+          "payment",
+          "email",
+          "phoneNumber"
         ]
       },
       "StudioGallerySummary": {
@@ -27888,6 +28030,16 @@
             "type": "string",
             "nullable": true,
             "maxLength": 10000
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 255
+          },
+          "phoneNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
           }
         },
         "required": [
@@ -27953,6 +28105,77 @@
             ]
           }
         ]
+      },
+      "updateSubmittedStudioBookingSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inspirationIds": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "makeupServiceIds": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "bookingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "bookedStartTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "preferredLocation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "numberOfPeople": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000
+          },
+          "specialRequests": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000
+          },
+          "additionalNotes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 255
+          },
+          "phoneNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50
+          }
+        },
+        "minProperties": 1,
+        "description": "At least one field is required. Send either notes or additionalNotes, not both."
       }
     }
   }

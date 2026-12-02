@@ -16,9 +16,28 @@ export const createDirectStudioBookingSchema = z.object({
   bookedStartTime: bookingStartTimeSchema,
   preferredLocation: z.string().trim().min(1).max(2000),
   numberOfPeople: z.number().int().positive(),
+  email: z.string().trim().email().max(255).optional(),
+  phoneNumber: z.string().trim().min(1).max(50).optional(),
   specialRequests: z.string().trim().max(10_000).nullable().optional(),
   additionalNotes: z.string().trim().max(10_000).nullable().optional(),
 });
+
+export const updateSubmittedStudioBookingSchema = z.object({
+  serviceId: z.string().uuid().optional(),
+  inspirationIds: uniqueUuidArray.optional(),
+  makeupServiceIds: uniqueUuidArray.optional(),
+  bookingDate: bookingDateSchema.optional(),
+  bookedStartTime: bookingStartTimeSchema.optional(),
+  preferredLocation: z.string().trim().min(1).max(2000).optional(),
+  numberOfPeople: z.number().int().positive().optional(),
+  notes: z.string().trim().max(10_000).nullable().optional(),
+  specialRequests: z.string().trim().max(10_000).nullable().optional(),
+  additionalNotes: z.string().trim().max(10_000).nullable().optional(),
+  email: z.string().trim().email().max(255).optional(),
+  phoneNumber: z.string().trim().min(1).max(50).optional(),
+}).refine((value) => Object.keys(value).length > 0, 'At least one booking field is required')
+  .refine((value) => value.notes === undefined || value.additionalNotes === undefined,
+    'Use notes or additionalNotes, not both');
 
 export const submitStudioBookingPaymentProofSchema = z.object({
   receiptUrl: z.string().trim().url('receiptUrl must be a valid URL'),
@@ -44,6 +63,8 @@ export const updateStudioBookingDraftSchema = z.object({
   numberOfPeople: z.number().int().positive().nullable().optional(),
   specialRequests: z.string().trim().max(10_000).nullable().optional(),
   additionalNotes: z.string().trim().max(10_000).nullable().optional(),
+  email: z.string().trim().email().max(255).optional(),
+  phoneNumber: z.string().trim().min(1).max(50).optional(),
 }).refine((value) => Object.keys(value).length > 0, 'At least one booking field is required')
   .refine((value) => !(
     (value.bookingDate !== undefined || value.bookedStartTime !== undefined) &&

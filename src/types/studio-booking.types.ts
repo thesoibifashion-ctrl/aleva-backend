@@ -50,6 +50,8 @@ export interface StudioBooking {
   total: number | null;
   makeupSchedule: { startDate: string; startTime: string; endDate: string; endTime: string } | null;
   payment: StudioBookingPayment | null;
+  email: string | null;
+  phoneNumber: string | null;
   customer: { id: string; fullName: string; email: string; phone: string | null };
   service: { id: string; name: string; slug: string; description: string | null; tagline: string | null; startingPrice: number | null; durationMinutes: number | null; estimatedPhotoCount: number | null; coverImageUrl: string | null } | null;
   schedule: { dateId: string | null; date: string | null; slotId: string | null; startTime: string | null; endTime: string | null } | null;
@@ -73,6 +75,8 @@ export interface UpdateStudioBookingDraftInput {
   numberOfPeople?: number | null;
   specialRequests?: string | null;
   additionalNotes?: string | null;
+  email?: string;
+  phoneNumber?: string;
 }
 
 export interface CreateDirectStudioBookingInput {
@@ -83,8 +87,25 @@ export interface CreateDirectStudioBookingInput {
   bookedStartTime: string;
   preferredLocation: string;
   numberOfPeople: number;
+  email?: string;
+  phoneNumber?: string;
   specialRequests?: string | null;
   additionalNotes?: string | null;
+}
+
+export interface UpdateSubmittedStudioBookingInput {
+  serviceId?: string;
+  inspirationIds?: string[];
+  makeupServiceIds?: string[];
+  bookingDate?: string;
+  bookedStartTime?: string;
+  preferredLocation?: string;
+  numberOfPeople?: number;
+  notes?: string | null;
+  specialRequests?: string | null;
+  additionalNotes?: string | null;
+  email?: string;
+  phoneNumber?: string;
 }
 
 export interface SubmitStudioBookingPaymentProofInput {
