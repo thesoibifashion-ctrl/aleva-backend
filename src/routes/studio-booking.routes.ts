@@ -6,7 +6,7 @@ import {
 } from '../controllers/studio-booking.controller.js';
 const router = Router();
 router.use(requireAuth);
-router.use(requireRole('customer'));
+router.use(requireRole('customer', 'admin', 'super_admin'));
 router.get('/drafts', listBookingDrafts);
 router.get('/', listMyBookings);
 router.post('/drafts', createBookingDraft);

@@ -18,7 +18,7 @@ import {
 import { adminStudioBookingQuerySchema, updateStudioBookingStatusSchema } from '../validators/studio-booking-admin.validator.js';
 
 function customerId(req: MaybeAuthenticatedRequest): string {
-  if (!req.user || req.user.role !== 'customer') throw AppError.unauthorized('Customer authentication required');
+  if (!req.user) throw AppError.unauthorized('Authentication required');
   return req.user.id;
 }
 export async function createBookingDraft(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
