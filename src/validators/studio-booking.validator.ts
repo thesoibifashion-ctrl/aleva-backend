@@ -1,12 +1,42 @@
 import { z } from 'zod';
 
+const bookingDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'bookingDate must be a valid YYYY-MM-DD date');
+const bookingStartTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'bookedStartTime must use 24-hour HH:mm format');
+const uniqueUuidArray = z.array(z.string().uuid()).max(100).default([])
+  .refine((ids) => new Set(ids).size === ids.length, 'IDs must not contain duplicates');
+
+export const createDirectStudioBookingSchema = z.object({
+  serviceId: z.string().uuid(),
+  inspirationIds: uniqueUuidArray,
+  makeupServiceIds: uniqueUuidArray,
+  bookingDate: bookingDateSchema,
+  bookedStartTime: bookingStartTimeSchema,
+  preferredLocation: z.string().trim().min(1).max(2000),
+  numberOfPeople: z.number().int().positive(),
+  specialRequests: z.string().trim().max(10_000).nullable().optional(),
+  additionalNotes: z.string().trim().max(10_000).nullable().optional(),
+});
+
+export const submitStudioBookingPaymentProofSchema = z.object({
+  receiptUrl: z.string().trim().url('receiptUrl must be a valid URL'),
+  receiptPublicId: z.string().trim().min(1).max(255),
+});
+
+export const studioBookingPaymentDecisionSchema = z.discriminatedUnion('paymentStatus', [
+  z.object({ paymentStatus: z.literal('paid') }),
+  z.object({
+    paymentStatus: z.literal('rejected'),
+    paymentRejectionReason: z.string().trim().min(1).max(500),
+  }),
+]);
+
 export const updateStudioBookingDraftSchema = z.object({
   serviceId: z.string().uuid().nullable().optional(),
-  bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-    const date = new Date(`${value}T00:00:00.000Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-  }, 'bookingDate must be a valid YYYY-MM-DD date').nullable().optional(),
-  bookedStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'bookedStartTime must use 24-hour HH:mm format').nullable().optional(),
+  bookingDate: bookingDateSchema.nullable().optional(),
+  bookedStartTime: bookingStartTimeSchema.nullable().optional(),
   availabilityDateId: z.string().uuid().nullable().optional(),
   availabilitySlotId: z.string().uuid().nullable().optional(),
   inspirationIds: z.array(z.string().uuid()).max(100).optional(),

@@ -14697,6 +14697,21 @@
               "type": "string",
               "maxLength": 200
             }
+          },
+          {
+            "name": "paymentStatus",
+            "in": "query",
+            "required": false,
+            "description": "Filter bookings by Studio payment status.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unpaid",
+                "pending_approval",
+                "paid",
+                "rejected"
+              ]
+            }
           }
         ]
       }
@@ -15247,6 +15262,235 @@
             "bearerAuth": []
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "Studio Bookings"
+        ],
+        "summary": "Submit a Studio booking directly",
+        "description": "Requires a Bearer JWT and customer role. Creates a submitted booking without creating a draft. Prices and item snapshots are calculated by the backend.",
+        "operationId": "studio_booking_post",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/createDirectStudioBookingSchema"
+              },
+              "example": {
+                "serviceId": "2927f1be-4107-45e4-a397-93a6b451fd11",
+                "inspirationIds": [
+                  "9bfb20f7-4e85-4613-8844-035528cc56a4"
+                ],
+                "makeupServiceIds": [
+                  "a4d070d4-b4df-4d55-9775-4dd4f5a0b401"
+                ],
+                "bookingDate": "2026-12-10",
+                "bookedStartTime": "09:00",
+                "preferredLocation": "12 Example Street, Lagos",
+                "numberOfPeople": 1,
+                "specialRequests": "Please use a natural finish",
+                "additionalNotes": "I prefer a quiet environment"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Studio booking submitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StudioBooking"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Studio booking submitted for review",
+                  "data": {
+                    "id": "750e8400-e29b-41d4-a716-446655440000",
+                    "status": "pending_review",
+                    "submittedAt": "2026-12-02T10:15:00.000Z",
+                    "items": [
+                      {
+                        "itemType": "studio_service",
+                        "originalId": "2927f1be-4107-45e4-a397-93a6b451fd11",
+                        "slug": "portrait-session",
+                        "name": "Portrait Session",
+                        "description": null,
+                        "tagline": null,
+                        "imageUrl": "https://example.com/studio.jpg",
+                        "imagePublicId": "studio/portrait",
+                        "images": [],
+                        "kind": null,
+                        "quantity": 1,
+                        "unitPrice": 50000,
+                        "subtotal": 50000,
+                        "durationMinutes": 60,
+                        "estimatedPhotoCount": 10
+                      },
+                      {
+                        "itemType": "inspiration",
+                        "originalId": "9bfb20f7-4e85-4613-8844-035528cc56a4",
+                        "slug": null,
+                        "name": "Soft Glam Reference",
+                        "description": "A soft glam makeup reference",
+                        "tagline": null,
+                        "imageUrl": "https://example.com/inspiration.jpg",
+                        "imagePublicId": "inspirations/soft-glam",
+                        "images": [],
+                        "kind": "makeup_look",
+                        "quantity": 1,
+                        "unitPrice": 5000,
+                        "subtotal": 5000,
+                        "durationMinutes": null,
+                        "estimatedPhotoCount": null
+                      },
+                      {
+                        "itemType": "makeup",
+                        "originalId": "a4d070d4-b4df-4d55-9775-4dd4f5a0b401",
+                        "slug": "soft-glam",
+                        "name": "Soft Glam",
+                        "description": "Soft glam makeup preparation",
+                        "tagline": null,
+                        "imageUrl": "https://example.com/makeup.jpg",
+                        "imagePublicId": null,
+                        "images": [
+                          "https://example.com/makeup.jpg"
+                        ],
+                        "kind": null,
+                        "quantity": 1,
+                        "unitPrice": 30000,
+                        "subtotal": 30000,
+                        "durationMinutes": 60,
+                        "estimatedPhotoCount": null
+                      }
+                    ],
+                    "total": 85000,
+                    "makeupSchedule": {
+                      "startDate": "2026-12-10",
+                      "startTime": "08:00",
+                      "endDate": "2026-12-10",
+                      "endTime": "09:00"
+                    },
+                    "payment": {
+                      "id": "850e8400-e29b-41e4-a397-93a6b451fd11",
+                      "paymentType": "studio",
+                      "amount": 50000,
+                      "paymentStatus": "unpaid",
+                      "receiptUrl": null,
+                      "receiptPublicId": null,
+                      "paymentRejectionReason": null,
+                      "reviewedBy": null,
+                      "reviewedAt": null,
+                      "createdAt": "2026-12-02T10:15:00.000Z",
+                      "updatedAt": "2026-12-02T10:15:00.000Z"
+                    },
+                    "customer": {
+                      "id": "550e8400-e29b-41d4-a716-446655440000",
+                      "fullName": "Ada Example",
+                      "email": "ada@example.com",
+                      "phone": "+2348000000000"
+                    },
+                    "service": {
+                      "id": "2927f1be-4107-45e4-a397-93a6b451fd11",
+                      "name": "Portrait Session",
+                      "slug": "portrait-session",
+                      "description": "Studio portrait session",
+                      "tagline": null,
+                      "startingPrice": 50000,
+                      "durationMinutes": 60,
+                      "estimatedPhotoCount": 10,
+                      "coverImageUrl": "https://example.com/studio.jpg"
+                    },
+                    "schedule": {
+                      "dateId": null,
+                      "date": "2026-12-10",
+                      "slotId": null,
+                      "startTime": "09:00",
+                      "endTime": "10:00"
+                    },
+                    "preferredLocation": "12 Example Street, Lagos",
+                    "numberOfPeople": 1,
+                    "specialRequests": "Please use a natural finish",
+                    "additionalNotes": "I prefer a quiet environment",
+                    "inspirations": [
+                      {
+                        "id": "9bfb20f7-4e85-4613-8844-035528cc56a4",
+                        "title": "Soft Glam Reference",
+                        "imageUrl": "https://example.com/inspiration.jpg",
+                        "kind": "makeup_look",
+                        "configuredPrice": 5000,
+                        "makeupPriceSnapshot": 5000
+                      }
+                    ],
+                    "createdAt": "2026-12-02T10:15:00.000Z",
+                    "updatedAt": "2026-12-02T10:15:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, unavailable catalogue items, or missing configured price/duration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Bearer JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Date blocked, time outside working hours, booking in the past, or capacity exhausted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/studio/bookings/drafts/{id}": {
@@ -18974,6 +19218,239 @@
           }
         }
       }
+    },
+    "/api/studio/bookings/{id}/payment-proof": {
+      "patch": {
+        "tags": [
+          "Studio Bookings"
+        ],
+        "summary": "Submit Studio payment proof",
+        "description": "Requires the owning customer Bearer JWT. The image is uploaded externally; this endpoint stores its URL and public ID and moves payment to pending_approval.",
+        "operationId": "studio_booking_patch_payment_proof",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/submitStudioBookingPaymentProofSchema"
+              },
+              "example": {
+                "receiptUrl": "https://res.cloudinary.com/example/image/upload/receipt.jpg",
+                "receiptPublicId": "receipts/example"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Proof saved for admin review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StudioBooking"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid URL or public ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Customer Bearer JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Booking not found for this customer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Proof is already submitted, rejected, or payment is already paid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/studio/bookings/{id}/payment": {
+      "patch": {
+        "tags": [
+          "Studio Bookings"
+        ],
+        "summary": "Approve or reject Studio payment proof",
+        "description": "Requires admin or super_admin Bearer JWT. Only pending_approval payments can be reviewed.",
+        "operationId": "admin_studio_booking_patch_payment",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/studioBookingPaymentDecisionSchema"
+              },
+              "examples": {
+                "approve": {
+                  "value": {
+                    "paymentStatus": "paid"
+                  }
+                },
+                "reject": {
+                  "value": {
+                    "paymentStatus": "rejected",
+                    "paymentRejectionReason": "Transfer could not be confirmed"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Payment review recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/StudioBooking"
+                        }
+                      },
+                      "required": [
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid review decision or missing rejection reason.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer JWT required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin or super_admin role required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Booking not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only pending_approval payments can be reviewed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -22465,6 +22942,50 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioBookingItem"
+            }
+          },
+          "total": {
+            "type": "number",
+            "nullable": true
+          },
+          "makeupSchedule": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "startDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "startTime": {
+                "type": "string"
+              },
+              "endDate": {
+                "type": "string",
+                "format": "date"
+              },
+              "endTime": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "startDate",
+              "startTime",
+              "endDate",
+              "endTime"
+            ]
+          },
+          "payment": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StudioBookingPayment"
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
@@ -22480,7 +23001,11 @@
           "additionalNotes",
           "inspirations",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "items",
+          "total",
+          "makeupSchedule",
+          "payment"
         ]
       },
       "StudioGallerySummary": {
@@ -27134,6 +27659,300 @@
           }
         },
         "minProperties": 1
+      },
+      "StudioBookingItem": {
+        "type": "object",
+        "properties": {
+          "itemType": {
+            "type": "string",
+            "enum": [
+              "studio_service",
+              "inspiration",
+              "makeup"
+            ]
+          },
+          "originalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "tagline": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "imagePublicId": {
+            "type": "string",
+            "nullable": true
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo_inspiration",
+              "makeup_look"
+            ],
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "unitPrice": {
+            "type": "number"
+          },
+          "subtotal": {
+            "type": "number"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "nullable": true
+          },
+          "estimatedPhotoCount": {
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "required": [
+          "itemType",
+          "originalId",
+          "slug",
+          "name",
+          "description",
+          "tagline",
+          "imageUrl",
+          "imagePublicId",
+          "images",
+          "kind",
+          "quantity",
+          "unitPrice",
+          "subtotal",
+          "durationMinutes",
+          "estimatedPhotoCount"
+        ]
+      },
+      "StudioBookingPayment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paymentType": {
+            "type": "string",
+            "enum": [
+              "studio"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "nullable": true
+          },
+          "paymentStatus": {
+            "type": "string",
+            "enum": [
+              "unpaid",
+              "pending_approval",
+              "paid",
+              "rejected"
+            ]
+          },
+          "receiptUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "receiptPublicId": {
+            "type": "string",
+            "nullable": true
+          },
+          "paymentRejectionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "reviewedBy": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "fullName": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "fullName"
+            ]
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "paymentType",
+          "amount",
+          "paymentStatus",
+          "receiptUrl",
+          "receiptPublicId",
+          "paymentRejectionReason",
+          "reviewedBy",
+          "reviewedAt",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "createDirectStudioBookingSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "inspirationIds": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          },
+          "makeupServiceIds": {
+            "type": "array",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "default": []
+          },
+          "bookingDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "bookedStartTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "preferredLocation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "numberOfPeople": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "specialRequests": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000
+          },
+          "additionalNotes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "serviceId",
+          "bookingDate",
+          "bookedStartTime",
+          "preferredLocation",
+          "numberOfPeople"
+        ]
+      },
+      "submitStudioBookingPaymentProofSchema": {
+        "type": "object",
+        "properties": {
+          "receiptUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "receiptPublicId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "receiptUrl",
+          "receiptPublicId"
+        ]
+      },
+      "studioBookingPaymentDecisionSchema": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "paymentStatus": {
+                "type": "string",
+                "enum": [
+                  "paid"
+                ]
+              }
+            },
+            "required": [
+              "paymentStatus"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "paymentStatus": {
+                "type": "string",
+                "enum": [
+                  "rejected"
+                ]
+              },
+              "paymentRejectionReason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "paymentStatus",
+              "paymentRejectionReason"
+            ]
+          }
+        ]
       }
     }
   }

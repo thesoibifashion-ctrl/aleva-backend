@@ -1,11 +1,15 @@
 import {
-  createStudioBookingDraft, findStudioBookingDraft, findSubmittedStudioBooking,
+  createDirectStudioBooking, createStudioBookingDraft, decideStudioBookingPayment,
+  findStudioBookingDraft, findSubmittedStudioBooking,
   findSubmittedStudioBookingAdmin, listCustomerSubmittedStudioBookings,
   listStudioBookingDrafts, listSubmittedStudioBookingsAdmin, submitStudioBookingDraft,
-  updateStudioBookingDraft, updateSubmittedStudioBookingStatus,
+  submitStudioBookingPaymentProof, updateStudioBookingDraft, updateSubmittedStudioBookingStatus,
 } from '../repositories/studio-booking.repository.js';
 import { AppError } from '../utils/AppError.js';
-import type { AdminStudioBookingFilters, SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput } from '../types/studio-booking.types.js';
+import type {
+  AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBookingPaymentDecisionInput,
+  SubmittedStudioBookingStatus, SubmitStudioBookingPaymentProofInput, UpdateStudioBookingDraftInput,
+} from '../types/studio-booking.types.js';
 
 function handleBookingError(error: unknown): never {
   const code = (error as { code?: string } | null)?.code;
@@ -16,6 +20,10 @@ function handleBookingError(error: unknown): never {
   throw error;
 }
 export const createMyStudioBookingDraft = (customerId: string) => createStudioBookingDraft(customerId);
+export async function createMyDirectStudioBooking(customerId: string, input: CreateDirectStudioBookingInput) {
+  try { return await createDirectStudioBooking(customerId, input); }
+  catch (error) { return handleBookingError(error); }
+}
 export const listMyStudioBookingDrafts = (customerId: string) => listStudioBookingDrafts(customerId);
 export const listMySubmittedStudioBookings = (customerId: string) => listCustomerSubmittedStudioBookings(customerId);
 export async function getMyStudioBookingDraft(customerId: string, id: string) {
@@ -39,6 +47,13 @@ export async function submitMyStudioBookingDraft(customerId: string, id: string)
     return booking;
   } catch (error) { return handleBookingError(error); }
 }
+export async function submitMyStudioBookingPaymentProof(customerId: string, id: string, input: SubmitStudioBookingPaymentProofInput) {
+  try {
+    const booking = await submitStudioBookingPaymentProof(id, customerId, input);
+    if (!booking) throw AppError.notFound('Studio booking not found');
+    return booking;
+  } catch (error) { return handleBookingError(error); }
+}
 export async function getMySubmittedStudioBooking(customerId: string, id: string) {
   try {
     const booking = await findSubmittedStudioBooking(id, customerId);
@@ -57,6 +72,13 @@ export async function getSubmittedStudioBookingAdmin(id: string) {
 export async function setSubmittedStudioBookingStatus(id: string, status: SubmittedStudioBookingStatus) {
   try {
     const booking = await updateSubmittedStudioBookingStatus(id, status);
+    if (!booking) throw AppError.notFound('Studio booking not found');
+    return booking;
+  } catch (error) { return handleBookingError(error); }
+}
+export async function reviewStudioBookingPayment(id: string, reviewerId: string, input: StudioBookingPaymentDecisionInput) {
+  try {
+    const booking = await decideStudioBookingPayment(id, reviewerId, input);
     if (!booking) throw AppError.notFound('Studio booking not found');
     return booking;
   } catch (error) { return handleBookingError(error); }

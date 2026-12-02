@@ -8,6 +8,7 @@ export const submittedStudioBookingStatusSchema = z.enum(['pending_review', 'in_
 export const updateStudioBookingStatusSchema = z.object({ status: submittedStudioBookingStatusSchema });
 export const adminStudioBookingQuerySchema = z.object({
   status: submittedStudioBookingStatusSchema.optional(),
+  paymentStatus: z.enum(['unpaid', 'pending_approval', 'paid', 'rejected']).optional(),
   serviceId: z.string().uuid().optional(),
   date: bookingDateSchema.optional(),
   from: bookingDateSchema.optional(),

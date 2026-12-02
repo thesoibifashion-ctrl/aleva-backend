@@ -7,7 +7,8 @@ import {
 } from '../controllers/studio.controller.js';
 import adminAvailabilityRoutes from './admin-studio-availability.routes.js';
 import {
-  getAdminStudioBooking, listAdminStudioBookings, updateAdminStudioBookingStatus,
+  getAdminStudioBooking, listAdminStudioBookings, reviewAdminStudioBookingPayment,
+  updateAdminStudioBookingStatus,
 } from '../controllers/studio-booking.controller.js';
 import adminStudioGalleryRoutes from './admin-studio-gallery.routes.js';
 const router = Router();
@@ -25,6 +26,7 @@ router.patch('/inspirations/:id', updateAdminStudioInspiration);
 router.get('/bookings', listAdminStudioBookings);
 router.get('/bookings/:id', getAdminStudioBooking);
 router.patch('/bookings/:id/status', updateAdminStudioBookingStatus);
+router.patch('/bookings/:id/payment', reviewAdminStudioBookingPayment);
 router.use('/', adminStudioGalleryRoutes);
 router.use('/', adminAvailabilityRoutes);
 export default router;
