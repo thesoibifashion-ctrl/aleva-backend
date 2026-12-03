@@ -1,6 +1,7 @@
 import type { NextFunction, Response } from 'express';
 import type { MaybeAuthenticatedRequest } from '../types/api.types.js';
 import { AppError } from '../utils/AppError.js';
+import { hasRoleAtLeast } from '../utils/authorization.js';
 import { sendSuccess } from '../utils/response.js';
 import {
   getMyStudioGalleries, getMyStudioGallery, replaceMyStudioGallerySelections,
@@ -9,7 +10,7 @@ import {
 import { replaceStudioGallerySelectionsSchema } from '../validators/studio-gallery.validator.js';
 
 function customerId(req: MaybeAuthenticatedRequest): string {
-  if (!req.user || req.user.role !== 'customer') throw AppError.unauthorized('Customer authentication required');
+  if (!req.user || !hasRoleAtLeast(req.user.role, 'customer')) throw AppError.unauthorized('Customer authentication required');
   return req.user.id;
 }
 export async function listMyStudioGalleries(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

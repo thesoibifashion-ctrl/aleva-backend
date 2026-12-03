@@ -2,6 +2,7 @@ import type { Response, NextFunction } from 'express';
 import type { MaybeAuthenticatedRequest } from '../types/api.types.js';
 import { resolveUserFromToken } from '../services/auth.service.js';
 import { AppError } from '../utils/AppError.js';
+import { hasRoleAtLeast } from '../utils/authorization.js';
 
 export async function requireAuth(
   req: MaybeAuthenticatedRequest,
@@ -50,11 +51,13 @@ export async function optionalAuth(
   }
 }
 
-// Role guard — use after requireAuth.
-// Example: router.get('/admin', requireAuth, requireRole('admin'), handler)
+// Role guard — use after requireAuth. Listed roles define the minimum role
+// level, so higher roles inherit lower-level permissions.
+// Example: requireRole('customer') also allows admin and super_admin.
 export function requireRole(...roles: string[]) {
   return (req: MaybeAuthenticatedRequest, _res: Response, next: NextFunction): void => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    const userRole = req.user?.role;
+    if (!userRole || !roles.some((minimumRole) => hasRoleAtLeast(userRole, minimumRole))) {
       next(AppError.forbidden('Insufficient permissions'));
       return;
     }
