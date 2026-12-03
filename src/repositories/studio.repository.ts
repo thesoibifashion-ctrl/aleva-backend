@@ -7,7 +7,7 @@ import type {
 } from '../types/studio.types.js';
 
 const serviceFields = `id, name, slug, description, tagline, starting_price, duration_minutes,
-  estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active,
+  estimated_photo_count, included_photo_count, cover_image_url, cover_image_public_id, metadata, is_active,
   sort_order, created_at, updated_at`;
 const moodFields = 'id, name, slug, description, image_url, additional_price, is_active, created_at, updated_at';
 const inspirationFields = `id, title, description, image_url, image_public_id, kind, price,
@@ -22,6 +22,7 @@ function service(row: Record<string, unknown>): StudioService {
     startingPrice: row['starting_price'] === null ? null : Number(row['starting_price']),
     durationMinutes: row['duration_minutes'] === null ? null : Number(row['duration_minutes']),
     estimatedPhotoCount: row['estimated_photo_count'] === null ? null : Number(row['estimated_photo_count']),
+    includedPhotoCount: Number(row['included_photo_count'] ?? 0),
     coverImageUrl: (row['cover_image_url'] as string | null) ?? null,
     coverImagePublicId: (row['cover_image_public_id'] as string | null) ?? null,
     metadata: (row['metadata'] as Record<string, unknown>) ?? {}, isActive: row['is_active'] as boolean,
@@ -29,6 +30,17 @@ function service(row: Record<string, unknown>): StudioService {
       id: item['id'] as string, name: item['name'] as string, slug: item['slug'] as string,
       imageUrl: (item['imageUrl'] as string | null) ?? null,
       additionalPrice: item['additionalPrice'] === null ? null : Number(item['additionalPrice']),
+    })),
+    inspirations: ((row['inspirations'] as Record<string, unknown>[] | null) ?? []).map((item) => ({
+      id: item['id'] as string,
+      title: item['title'] as string,
+      description: (item['description'] as string | null) ?? null,
+      imageUrl: item['imageUrl'] as string,
+      imagePublicId: item['imagePublicId'] as string,
+      kind: item['kind'] as StudioService['inspirations'][number]['kind'],
+      price: item['price'] === null ? null : Number(item['price']),
+      isActive: item['isActive'] as boolean,
+      sortOrder: Number(item['sortOrder']),
     })),
     sortOrder: Number(row['sort_order']), createdAt: date(row['created_at']), updatedAt: date(row['updated_at']),
   };
@@ -71,7 +83,13 @@ const serviceSelect = `SELECT s.${serviceFields.split(', ').join(', s.')},
   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.name, 'slug', m.slug,
     'imageUrl', m.image_url, 'additionalPrice', sm.additional_price) ORDER BY m.name)
     FROM studio_service_moods sm JOIN studio_moods m ON m.id = sm.mood_id
-    WHERE sm.service_id = s.id), '[]'::json) AS moods
+    WHERE sm.service_id = s.id), '[]'::json) AS moods,
+  COALESCE((SELECT json_agg(json_build_object('id', i.id, 'title', i.title,
+    'description', i.description, 'imageUrl', i.image_url, 'imagePublicId', i.image_public_id,
+    'kind', i.kind, 'price', i.price, 'isActive', i.is_active, 'sortOrder', i.sort_order)
+    ORDER BY si.sort_order, i.sort_order, i.title)
+    FROM studio_service_inspirations si JOIN studio_inspirations i ON i.id = si.inspiration_id
+    WHERE si.service_id = s.id AND i.is_active = true), '[]'::json) AS inspirations
   FROM studio_services s`;
 
 export async function listServices(activeOnly = false): Promise<StudioService[]> {
@@ -90,11 +108,12 @@ export async function createService(input: CreateStudioServiceInput): Promise<St
   return withClient(async (client) => {
     const result = await client.query(
       `INSERT INTO studio_services (name, slug, description, tagline, starting_price, duration_minutes,
-        estimated_photo_count, cover_image_url, cover_image_public_id, metadata, is_active, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${serviceFields}`,
+        estimated_photo_count, included_photo_count, cover_image_url, cover_image_public_id, metadata, is_active, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING ${serviceFields}`,
       [input.name, input.slug, input.description ?? null, input.tagline ?? null, input.startingPrice ?? null,
-        input.durationMinutes ?? null, input.estimatedPhotoCount ?? null, input.coverImageUrl ?? null,
-        input.coverImagePublicId ?? null, JSON.stringify(input.metadata ?? {}), input.isActive ?? true, input.sortOrder ?? 0],
+        input.durationMinutes ?? null, input.estimatedPhotoCount ?? null, input.includedPhotoCount ?? 0,
+        input.coverImageUrl ?? null, input.coverImagePublicId ?? null, JSON.stringify(input.metadata ?? {}),
+        input.isActive ?? true, input.sortOrder ?? 0],
     );
     const id = (result.rows[0] as { id: string }).id;
     if (input.moods !== undefined) await replaceServiceMoods(client, id, input.moods);
@@ -104,7 +123,7 @@ export async function createService(input: CreateStudioServiceInput): Promise<St
   });
 }
 export async function updateService(id: string, input: UpdateStudioServiceInput): Promise<StudioService | null> {
-  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', tagline: 'tagline', startingPrice: 'starting_price', durationMinutes: 'duration_minutes', estimatedPhotoCount: 'estimated_photo_count', coverImageUrl: 'cover_image_url', coverImagePublicId: 'cover_image_public_id', metadata: 'metadata', isActive: 'is_active', sortOrder: 'sort_order' };
+  const columns: Record<string, string> = { name: 'name', slug: 'slug', description: 'description', tagline: 'tagline', startingPrice: 'starting_price', durationMinutes: 'duration_minutes', estimatedPhotoCount: 'estimated_photo_count', includedPhotoCount: 'included_photo_count', coverImageUrl: 'cover_image_url', coverImagePublicId: 'cover_image_public_id', metadata: 'metadata', isActive: 'is_active', sortOrder: 'sort_order' };
   return withClient(async (client) => {
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {

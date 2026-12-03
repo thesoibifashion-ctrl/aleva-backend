@@ -11,7 +11,7 @@ export interface StudioBookingInspiration {
 }
 
 export interface StudioBookingItem {
-  itemType: 'studio_service' | 'inspiration' | 'makeup';
+  itemType: 'studio_service' | 'inspiration' | 'makeup' | 'additional_photos';
   originalId: string;
   slug: string | null;
   name: string;
@@ -31,10 +31,16 @@ export interface StudioBookingItem {
 export interface StudioBookingPayment {
   id: string;
   paymentType: 'studio';
-  amount: number | null;
-  paymentStatus: 'unpaid' | 'pending_approval' | 'paid' | 'rejected';
+  method: 'bank_transfer' | 'paystack';
+  reference: string;
+  amount: number;
+  paymentStatus: 'unpaid' | 'initializing' | 'pending' | 'pending_approval' | 'paid' | 'rejected' | 'failed';
   receiptUrl: string | null;
   receiptPublicId: string | null;
+  submittedAt: string | null;
+  approvedAt: string | null;
+  accessCode: string | null;
+  authorizationUrl: string | null;
   paymentRejectionReason: string | null;
   reviewedBy: { id: string; fullName: string | null } | null;
   reviewedAt: string | null;
@@ -50,6 +56,8 @@ export interface StudioBooking {
   total: number | null;
   makeupSchedule: { startDate: string; startTime: string; endDate: string; endTime: string } | null;
   payment: StudioBookingPayment | null;
+  payments: StudioBookingPayment[];
+  financialSummary: StudioBookingFinancialSummary | null;
   email: string | null;
   phoneNumber: string | null;
   customer: { id: string; fullName: string; email: string; phone: string | null };
@@ -62,6 +70,20 @@ export interface StudioBooking {
   inspirations: StudioBookingInspiration[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface StudioBookingFinancialSummary {
+  originalShootCost: number;
+  initialDepositRequired: number;
+  totalPaidApproved: number;
+  remainingShootBalance: number;
+  includedPhotoAllowance: number;
+  additionalPhotoCount: number;
+  additionalPhotoRate: number;
+  additionalPhotoCharges: number;
+  additionalPhotoBalance: number;
+  totalBookingCost: number;
+  totalOutstanding: number;
 }
 
 export interface UpdateStudioBookingDraftInput {
@@ -109,13 +131,18 @@ export interface UpdateSubmittedStudioBookingInput {
 }
 
 export interface SubmitStudioBookingPaymentProofInput {
+  amount?: number;
   receiptUrl: string;
   receiptPublicId: string;
 }
 
+export interface CreateStudioBookingPaymentInput {
+  amount?: number;
+}
+
 export type StudioBookingPaymentDecisionInput =
-  | { paymentStatus: 'paid' }
-  | { paymentStatus: 'rejected'; paymentRejectionReason: string };
+  | { paymentStatus: 'paid'; paymentId?: string }
+  | { paymentStatus: 'rejected'; paymentId?: string; paymentRejectionReason: string };
 
 export interface AdminStudioBookingFilters {
   status?: SubmittedStudioBookingStatus;

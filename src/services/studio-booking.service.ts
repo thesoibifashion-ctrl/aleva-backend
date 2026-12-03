@@ -87,7 +87,7 @@ export async function setSubmittedStudioBookingStatus(id: string, status: Submit
 }
 export async function reviewStudioBookingPayment(id: string, reviewerId: string, input: StudioBookingPaymentDecisionInput) {
   try {
-    const booking = await decideStudioBookingPayment(id, reviewerId, input);
+    const booking = await decideStudioBookingPayment(id, reviewerId, input, input.paymentId);
     if (!booking) throw AppError.notFound('Studio booking not found');
     return booking;
   } catch (error) { return handleBookingError(error); }

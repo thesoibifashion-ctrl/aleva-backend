@@ -94,7 +94,8 @@ export async function reviewAdminStudioBookingPayment(req: MaybeAuthenticatedReq
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio payment decision');
     if (!req.user) throw AppError.unauthorized('Admin authentication required');
     sendSuccess(res, 'Studio payment reviewed', await reviewStudioBookingPayment(
-      req.params['id'] as string, req.user.id, parsed.data,
+      req.params['id'] as string, req.user.id,
+      { ...parsed.data, paymentId: (req.params['paymentId'] as string | undefined) ?? parsed.data.paymentId },
     ));
   } catch (error) { next(error); }
 }

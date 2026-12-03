@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import { optionalAuth } from '../middleware/auth.js';
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.js';
 import {
   preparePayment,
   initializePayment,
   verifyPayment,
   paystackWebhook,
+  initializeStudioPayment,
+  verifyStudioPayment,
 } from '../controllers/paystack.controller.js';
 
 const router = Router();
@@ -19,8 +21,10 @@ router.post('/prepare', optionalAuth, preparePayment);
 
 // Initialize: optionalAuth so both authenticated customers and guests can pay.
 router.post('/initialize', optionalAuth, initializePayment);
+router.post('/studio/bookings/:id/initialize', requireAuth, requireRole('customer', 'admin', 'super_admin'), initializeStudioPayment);
 
 // Verify: public — frontend calls this after Paystack redirects back.
 router.get('/verify/:reference', verifyPayment);
+router.get('/studio/verify/:reference', verifyStudioPayment);
 
 export default router;

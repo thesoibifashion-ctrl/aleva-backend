@@ -7,6 +7,8 @@ import { env } from '../config/env.js';
 import { pool } from '../database/pool.js';
 import { preparePaystackOrder } from '../services/cart.service.js';
 import { preparePaystackSchema } from '../validators/cart.validator.js';
+import { initializeStudioPaystackPaymentSchema } from '../validators/studio-booking.validator.js';
+import { initializeStudioBookingPayment, verifyStudioBookingPayment } from '../services/studio-paystack.service.js';
 import {
   initializePaystackTransaction,
   verifyPaystackTransaction,
@@ -146,6 +148,31 @@ export async function verifyPayment(
   } catch (err) {
     next(err);
   }
+}
+
+export async function initializeStudioPayment(
+  req: MaybeAuthenticatedRequest,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    if (!req.user) throw AppError.unauthorized('Authentication is required to pay for this booking');
+    const parsed = initializeStudioPaystackPaymentSchema.safeParse(req.body);
+    if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio payment request');
+    const result = await initializeStudioBookingPayment(req.params['id'] as string, req.user.id, parsed.data.amount);
+    sendSuccess(res, 'Studio payment initialized', result);
+  } catch (error) { next(error); }
+}
+
+export async function verifyStudioPayment(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const result = await verifyStudioBookingPayment(req.params['reference'] as string);
+    sendSuccess(res, 'Studio payment verification complete', result);
+  } catch (error) { next(error); }
 }
 
 /**

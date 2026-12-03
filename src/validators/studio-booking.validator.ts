@@ -40,14 +40,19 @@ export const updateSubmittedStudioBookingSchema = z.object({
     'Use notes or additionalNotes, not both');
 
 export const submitStudioBookingPaymentProofSchema = z.object({
+  amount: z.number().finite().positive().multipleOf(0.01).optional(),
   receiptUrl: z.string().trim().url('receiptUrl must be a valid URL'),
   receiptPublicId: z.string().trim().min(1).max(255),
 });
+export const initializeStudioPaystackPaymentSchema = z.object({
+  amount: z.number().finite().positive().multipleOf(0.01).optional(),
+});
 
 export const studioBookingPaymentDecisionSchema = z.discriminatedUnion('paymentStatus', [
-  z.object({ paymentStatus: z.literal('paid') }),
+  z.object({ paymentStatus: z.literal('paid'), paymentId: z.string().uuid().optional() }),
   z.object({
     paymentStatus: z.literal('rejected'),
+    paymentId: z.string().uuid().optional(),
     paymentRejectionReason: z.string().trim().min(1).max(500),
   }),
 ]);

@@ -22,6 +22,7 @@ export const createStudioServiceSchema = z.object({
   startingPrice: nullableNonNegative,
   durationMinutes: nullablePositiveInt,
   estimatedPhotoCount: z.number().int().min(0).nullable().optional(),
+  includedPhotoCount: z.number().int().min(0).optional(),
   coverImageUrl: z.string().url().nullable().optional(),
   coverImagePublicId: z.string().trim().max(255).nullable().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),

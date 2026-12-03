@@ -9,6 +9,7 @@
     "db:migrate": "tsx src/database/migrate.ts",
 "build": "tsc && mkdir -p dist/config && cp src/config/openapi.json dist/config/openapi.json",
     "start": "node dist/server.js",
+    "test": "node --import tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "engines": {

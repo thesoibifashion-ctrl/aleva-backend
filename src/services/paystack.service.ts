@@ -8,6 +8,7 @@ import { getNotificationSettings } from '../utils/notificationSettings.js';
 import { buildCartSubmissionEmail } from '../utils/cartSubmissionEmail.js';
 import { buildCustomerPaymentEmail } from '../utils/customerEmails.js';
 import type { CartHistoryItem } from '../types/cart.types.js';
+import { handleStudioPaystackWebhook } from './studio-paystack.service.js';
 
 const PAYSTACK_BASE = 'https://api.paystack.co';
 const PAYSTACK_TIMEOUT_MS = 15_000;
@@ -585,9 +586,14 @@ export async function verifyPaystackTransaction(reference: string): Promise<Pays
 
 /** Processes signed Paystack charge.success events idempotently. */
 export async function handlePaystackWebhook(event: string, data: Record<string, unknown>): Promise<void> {
-  if (event !== 'charge.success') return;
+  if (!['charge.success', 'charge.failed'].includes(event)) return;
   const reference = data['reference'] as string | undefined;
   if (!reference) return;
+  if (reference.startsWith('ALEVA-STUDIO-')) {
+    await handleStudioPaystackWebhook(event, data);
+    return;
+  }
+  if (event !== 'charge.success') return;
   const order = await findOrderForReference(reference);
   if (!order || order.payment_status === 'paid') return;
   await verifyPaystackTransaction(reference);

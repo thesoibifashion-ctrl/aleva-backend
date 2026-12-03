@@ -15,6 +15,7 @@ router.get('/drafts/:id', getBookingDraft);
 router.patch('/drafts/:id', updateBookingDraft);
 router.post('/drafts/:id/submit', submitBookingDraft);
 router.patch('/:id/payment-proof', submitBookingPaymentProof);
+router.post('/:id/payments', submitBookingPaymentProof);
 router.patch('/:id', updateBooking);
 router.get('/:id', getBooking);
 export default router;

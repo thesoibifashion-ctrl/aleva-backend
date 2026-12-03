@@ -3,6 +3,10 @@ import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
+import { env } from '../config/env.js';
+import { calculateStudioBookingFinancialSummary, calculateStudioDeposit } from '../utils/studio-booking-finance.js';
+import { allocateStudioPayment } from '../utils/studio-booking-finance.js';
+import { enqueueStudioCalendarSync, enqueueStudioNotification } from './studio-integrations.repository.js';
 import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
 import type {
   AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBooking,
@@ -14,6 +18,8 @@ const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
   b.number_of_people, b.special_requests, b.additional_notes, b.items, b.booking_total,
+  b.shoot_cost_snapshot, b.initial_deposit_required, b.included_photo_allowance_snapshot,
+  b.additional_photo_count, b.additional_photo_rate_snapshot, b.additional_photo_charges,
   b.email AS booking_email, b.phone_number AS booking_phone_number,
   b.makeup_start_date, b.makeup_start_time, b.makeup_end_date, b.makeup_end_time, b.created_at, b.updated_at,
   p.full_name AS customer_full_name, p.email AS customer_email, p.phone AS customer_phone,
@@ -31,18 +37,34 @@ const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
   ) ORDER BY i.title)
     FROM studio_booking_inspirations bi JOIN studio_inspirations i ON i.id = bi.inspiration_id
     WHERE bi.booking_id = b.id), '[]'::json) AS inspirations,
-  bp.id AS payment_id, bp.payment_type, bp.amount AS payment_amount, bp.payment_status,
-  bp.receipt_url, bp.receipt_public_id, bp.payment_rejection_reason,
-  bp.reviewed_by, reviewer.full_name AS reviewer_name, bp.reviewed_at,
-  bp.created_at AS payment_created_at, bp.updated_at AS payment_updated_at
+  COALESCE((SELECT json_agg(json_build_object(
+    'id', sp.id, 'paymentType', sp.payment_type, 'method', sp.payment_method,
+    'reference', sp.payment_reference, 'amount', sp.amount, 'paymentStatus', sp.payment_status,
+    'receiptUrl', sp.receipt_url, 'receiptPublicId', sp.receipt_public_id,
+    'submittedAt', sp.submitted_at, 'approvedAt', sp.approved_at,
+    'accessCode', sp.access_code, 'authorizationUrl', sp.authorization_url,
+    'paymentRejectionReason', sp.payment_rejection_reason,
+    'reviewedBy', CASE WHEN reviewer.id IS NULL THEN NULL
+      ELSE json_build_object('id', reviewer.id, 'fullName', reviewer.full_name) END,
+    'reviewedAt', sp.reviewed_at, 'createdAt', sp.created_at, 'updatedAt', sp.updated_at
+  ) ORDER BY sp.created_at DESC)
+    FROM studio_booking_payments sp LEFT JOIN profiles reviewer ON reviewer.id = sp.reviewed_by
+    WHERE sp.booking_id = b.id), '[]'::json) AS payments,
+  COALESCE((SELECT SUM(sp.amount) FROM studio_booking_payments sp
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid'), 0) AS paid_total,
+  COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
+    JOIN studio_booking_payments sp ON sp.id = a.payment_id
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid' AND a.component = 'shoot'), 0) AS paid_shoot,
+  COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
+    JOIN studio_booking_payments sp ON sp.id = a.payment_id
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid' AND a.component = 'additional_photos'), 0) AS paid_additional_photos
   FROM studio_bookings b
   JOIN profiles p ON p.id = b.customer_id
   LEFT JOIN studio_services s ON s.id = b.service_id
   LEFT JOIN studio_availability_dates ad ON ad.id = b.availability_date_id
   LEFT JOIN studio_availability_slots sl ON sl.id = b.availability_slot_id
     AND sl.availability_date_id = b.availability_date_id
-  LEFT JOIN studio_booking_payments bp ON bp.booking_id = b.id
-  LEFT JOIN profiles reviewer ON reviewer.id = bp.reviewed_by`;
+  `;
 
 function dateString(value: unknown): string { return String(value).slice(0, 10); }
 function dateTime(value: unknown): string | null { return value ? new Date(value as string | Date).toISOString() : null; }
@@ -54,19 +76,36 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   const inspirationRows = (row['inspirations'] as Record<string, unknown>[] | null) ?? [];
   const items = Array.isArray(row['items']) ? row['items'] as StudioBookingItem[] : [];
   const serviceSnapshot = items.find((item) => item.itemType === 'studio_service');
-  const payment = row['payment_id'] ? {
-    id: row['payment_id'] as string,
+  const payments = ((row['payments'] as Record<string, unknown>[] | null) ?? []).map((payment) => ({
+    id: payment['id'] as string,
     paymentType: 'studio' as const,
-    amount: nullableNumber(row['payment_amount']),
-    paymentStatus: row['payment_status'] as StudioBookingPayment['paymentStatus'],
-    receiptUrl: (row['receipt_url'] as string | null) ?? null,
-    receiptPublicId: (row['receipt_public_id'] as string | null) ?? null,
-    paymentRejectionReason: (row['payment_rejection_reason'] as string | null) ?? null,
-    reviewedBy: row['reviewed_by'] ? { id: row['reviewed_by'] as string, fullName: (row['reviewer_name'] as string | null) ?? null } : null,
-    reviewedAt: dateTime(row['reviewed_at']),
-    createdAt: dateTime(row['payment_created_at'])!,
-    updatedAt: dateTime(row['payment_updated_at'])!,
-  } : null;
+    method: payment['method'] as StudioBookingPayment['method'],
+    reference: payment['reference'] as string,
+    amount: Number(payment['amount']),
+    paymentStatus: payment['paymentStatus'] as StudioBookingPayment['paymentStatus'],
+    receiptUrl: (payment['receiptUrl'] as string | null) ?? null,
+    receiptPublicId: (payment['receiptPublicId'] as string | null) ?? null,
+    submittedAt: dateTime(payment['submittedAt']),
+    approvedAt: dateTime(payment['approvedAt']),
+    accessCode: (payment['accessCode'] as string | null) ?? null,
+    authorizationUrl: (payment['authorizationUrl'] as string | null) ?? null,
+    paymentRejectionReason: (payment['paymentRejectionReason'] as string | null) ?? null,
+    reviewedBy: payment['reviewedBy'] as StudioBookingPayment['reviewedBy'],
+    reviewedAt: dateTime(payment['reviewedAt']),
+    createdAt: dateTime(payment['createdAt'])!,
+    updatedAt: dateTime(payment['updatedAt'])!,
+  }));
+  const financialSummary = row['booking_total'] === null ? null : calculateStudioBookingFinancialSummary({
+    shootCost: Number(row['shoot_cost_snapshot'] ?? row['booking_total']),
+    initialDepositRequired: nullableNumber(row['initial_deposit_required']),
+    includedPhotoAllowance: Number(row['included_photo_allowance_snapshot'] ?? 0),
+    additionalPhotoCount: Number(row['additional_photo_count'] ?? 0),
+    additionalPhotoRate: Number(row['additional_photo_rate_snapshot'] ?? 3000),
+    additionalPhotoCharges: nullableNumber(row['additional_photo_charges']),
+    totalPaidApproved: Number(row['paid_total'] ?? 0),
+    paidShoot: Number(row['paid_shoot'] ?? 0),
+    paidAdditionalPhotos: Number(row['paid_additional_photos'] ?? 0),
+  });
   return {
     id: row['id'] as string,
     status: row['status'] as StudioBooking['status'],
@@ -80,7 +119,9 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
         endDate: dateString(row['makeup_end_date']), endTime: String(row['makeup_end_time']).slice(0, 5),
       }
       : null,
-    payment,
+    payment: payments[0] ?? null,
+    payments,
+    financialSummary,
     email: (row['booking_email'] as string | null) ?? null,
     phoneNumber: (row['booking_phone_number'] as string | null) ?? null,
     customer: {
@@ -152,9 +193,26 @@ async function syncDraftInspirations(client: PoolClient, bookingId: string, ids:
   }
 }
 
+async function loadActiveServiceInspirations(
+  client: PoolClient,
+  serviceId: string,
+  inspirationIds: string[],
+): Promise<Record<string, unknown>[]> {
+  if (!inspirationIds.length) return [];
+  const inspirations = await client.query(`SELECT id, title, description, image_url, image_public_id, kind, price
+    FROM studio_inspirations WHERE id = ANY($1::uuid[]) AND is_active = true ORDER BY id FOR SHARE`, [inspirationIds]);
+  const assignments = await client.query(`SELECT inspiration_id FROM studio_service_inspirations
+    WHERE service_id = $1 AND inspiration_id = ANY($2::uuid[]) ORDER BY inspiration_id FOR SHARE`, [serviceId, inspirationIds]);
+  if (inspirations.rows.length !== inspirationIds.length || assignments.rows.length !== inspirationIds.length) {
+    throw AppError.badRequest('One or more selected inspirations are inactive or not associated with the selected service');
+  }
+  return inspirations.rows as Record<string, unknown>[];
+}
+
 interface BookingCatalogSnapshot {
   items: StudioBookingItem[];
   total: number;
+  includedPhotoAllowance: number;
   serviceDurationMinutes: number;
   makeupDurationMinutes: number;
 }
@@ -166,26 +224,20 @@ async function createBookingCatalogSnapshot(
   makeupServiceIds: string[],
 ): Promise<BookingCatalogSnapshot> {
   const serviceResult = await client.query(`SELECT id, name, slug, description, tagline, starting_price, duration_minutes,
-      estimated_photo_count, cover_image_url, cover_image_public_id
+      estimated_photo_count, included_photo_count, cover_image_url, cover_image_public_id
     FROM studio_services WHERE id = $1 AND is_active = true FOR SHARE`, [serviceId]);
   const service = serviceResult.rows[0] as Record<string, unknown> | undefined;
   if (!service) throw AppError.conflict('The selected Studio service is no longer active');
   if (service['starting_price'] === null) throw AppError.conflict('The selected Studio service does not have a configured base price');
 
-  const inspirationResult = inspirationIds.length ? await client.query(`SELECT id, title, description, image_url, image_public_id, kind, price
-    FROM studio_inspirations WHERE id = ANY($1::uuid[]) AND is_active = true ORDER BY id FOR SHARE`, [inspirationIds]) : { rows: [] };
-  const linksResult = inspirationIds.length ? await client.query(`SELECT inspiration_id FROM studio_service_inspirations
-    WHERE service_id = $1 AND inspiration_id = ANY($2::uuid[]) ORDER BY inspiration_id FOR SHARE`, [serviceId, inspirationIds]) : { rows: [] };
+  const inspirationRows = await loadActiveServiceInspirations(client, serviceId, inspirationIds);
   const makeupResult = makeupServiceIds.length ? await client.query(`SELECT id, name, description, slug, starting_price, duration_minutes, images
     FROM makeup_services WHERE id = ANY($1::uuid[]) AND is_active = true ORDER BY id FOR SHARE`, [makeupServiceIds]) : { rows: [] };
-  if (inspirationResult.rows.length !== inspirationIds.length || linksResult.rows.length !== inspirationIds.length) {
-    throw AppError.badRequest('One or more selected inspirations are inactive or not associated with the selected service');
-  }
   if (makeupResult.rows.length !== makeupServiceIds.length) {
     throw AppError.badRequest('One or more selected Makeup services are inactive or do not exist');
   }
 
-  const inspirationById = new Map((inspirationResult.rows as Record<string, unknown>[]).map((row) => [row['id'] as string, row]));
+  const inspirationById = new Map(inspirationRows.map((row) => [row['id'] as string, row]));
   const makeupById = new Map((makeupResult.rows as Record<string, unknown>[]).map((row) => [row['id'] as string, row]));
   const servicePrice = Number(service['starting_price']);
   const items: StudioBookingItem[] = [{
@@ -234,6 +286,7 @@ async function createBookingCatalogSnapshot(
   return {
     items,
     total: Math.round((items.reduce((sum, item) => sum + item.subtotal, 0) + Number.EPSILON) * 100) / 100,
+    includedPhotoAllowance: Number(service['included_photo_count'] ?? 0),
     serviceDurationMinutes: Number(service['duration_minutes'] ?? 60),
     makeupDurationMinutes,
   };
@@ -255,11 +308,6 @@ function makeupSchedule(bookingDate: string, photoshootStart: string, makeupDura
     endDate: bookingDate,
     endTime: photoshootStart,
   };
-}
-
-async function createStudioPaymentRecord(client: PoolClient, bookingId: string, amount: number): Promise<void> {
-  await client.query(`INSERT INTO studio_booking_payments (booking_id, amount, payment_type, payment_status)
-    VALUES ($1, $2, 'studio', 'unpaid')`, [bookingId, amount]);
 }
 
 export async function createStudioBookingDraft(customerId: string): Promise<StudioBooking> {
@@ -310,18 +358,21 @@ export async function createDirectStudioBooking(
     await client.query(`INSERT INTO studio_bookings (
         id, customer_id, status, service_id, booking_date, booked_start_time, booked_end_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, submitted_at,
-        items, booking_total, makeup_start_date, makeup_start_time, makeup_end_date, makeup_end_time
+        items, booking_total, makeup_start_date, makeup_start_time, makeup_end_date, makeup_end_time,
+        shoot_cost_snapshot, initial_deposit_required, included_photo_allowance_snapshot,
+        additional_photo_rate_snapshot
       ) VALUES ($1, $2, 'pending_review', $3, $4::date, $5::time, $6::time, $7, $8, $9, $10, $11, $12,
-        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time)`, [
+        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time, $14, $19, $20, $21)`, [
       bookingId, customerId, input.serviceId, input.bookingDate, input.bookedStartTime, endTime,
       input.preferredLocation, input.numberOfPeople, input.specialRequests ?? null, input.additionalNotes ?? null,
       input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
+      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
-    await createStudioPaymentRecord(client, bookingId, catalog.total);
     const booking = await loadBooking(client, bookingId, customerId, true);
     if (!booking) throw new Error('Created Studio booking was not found');
+    await enqueueStudioNotification(client, bookingId, 'booking_submitted', 'submitted', {}, 'customer_and_admins');
     await client.query('COMMIT');
     return booking;
   } catch (error) {
@@ -338,7 +389,7 @@ export async function updateSubmittedStudioBooking(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time,
+    const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time, booked_end_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items
       FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
     const current = currentResult.rows[0] as Record<string, unknown> | undefined;
@@ -346,12 +397,15 @@ export async function updateSubmittedStudioBooking(
 
     const paymentResult = await client.query(`SELECT payment_status, receipt_url, receipt_public_id
       FROM studio_booking_payments WHERE booking_id = $1 FOR UPDATE`, [id]);
-    const payment = paymentResult.rows[0] as { payment_status: string; receipt_url: string | null; receipt_public_id: string | null } | undefined;
-    if (!payment) throw AppError.conflict('Payment record is not available for this booking');
-    if (payment.receipt_url !== null || payment.receipt_public_id !== null) {
+    const payments = paymentResult.rows as { payment_status: string; receipt_url: string | null; receipt_public_id: string | null }[];
+    if (payments.some((payment) => payment.receipt_url !== null || payment.receipt_public_id !== null)) {
       throw AppError.conflict('A Studio booking cannot be edited after payment proof has been uploaded');
     }
-    if (payment.payment_status !== 'unpaid') throw AppError.conflict(`A booking with payment status ${payment.payment_status} cannot be edited`);
+    if (payments.some((payment) => ['paid', 'pending', 'pending_approval', 'initializing'].includes(payment.payment_status))) {
+      throw AppError.conflict('A Studio booking cannot be edited while a payment is pending or has been approved');
+    }
+    const gallery = await client.query('SELECT 1 FROM studio_booking_galleries WHERE booking_id = $1', [id]);
+    if (gallery.rows.length) throw AppError.conflict('A Studio booking cannot be edited after its photo gallery is created');
 
     const serviceId = input.serviceId ?? current['service_id'] as string | null;
     if (!serviceId) throw AppError.badRequest('Select a Studio service before updating the booking');
@@ -411,13 +465,24 @@ export async function updateSubmittedStudioBooking(
       booked_start_time = $4::time, booked_end_time = $5::time, availability_date_id = NULL,
       availability_slot_id = NULL, preferred_location = $6, number_of_people = $7,
       special_requests = $8, additional_notes = $9, email = $10, phone_number = $11,
-      items = $12::jsonb, booking_total = $13, makeup_start_date = $14::date,
+      items = $12::jsonb, booking_total = $13, shoot_cost_snapshot = $13,
+      initial_deposit_required = $18, included_photo_allowance_snapshot = $19,
+      additional_photo_rate_snapshot = $20, additional_photo_count = 0,
+      additional_photo_charges = 0, makeup_start_date = $14::date,
       makeup_start_time = $15::time, makeup_end_date = $16::date, makeup_end_time = $17::time
       WHERE id = $1`, [id, serviceId, bookingDate, bookedStartTime, endTime, preferredLocation,
       numberOfPeople, specialRequests, additionalNotes, email, phoneNumber, JSON.stringify(catalog.items), catalog.total,
-      makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null]);
-    await client.query(`UPDATE studio_booking_payments SET amount = $2 WHERE booking_id = $1`, [id, catalog.total]);
+      makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
+      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
     const updated = await loadBooking(client, id, customerId, true);
+    const previousDate = dateString(current['booking_date']);
+    const previousTime = String(current['booked_start_time']).slice(0, 5);
+    const previousEndTime = String(current['booked_end_time']).slice(0, 5);
+    if (previousDate !== bookingDate || previousTime !== bookedStartTime || previousEndTime !== endTime) {
+      const scheduleKey = randomUUID();
+      await enqueueStudioNotification(client, id, 'booking_rescheduled', scheduleKey);
+      await enqueueStudioCalendarSync(client, id, 'update');
+    }
     await client.query('COMMIT');
     return updated;
   } catch (error) {
@@ -494,20 +559,13 @@ export async function submitStudioBookingPaymentProof(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const booking = await client.query(`SELECT id FROM studio_bookings
-      WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
-    if (!booking.rows[0]) { await client.query('ROLLBACK'); return null; }
-    const paymentResult = await client.query(`SELECT id, payment_status FROM studio_booking_payments
-      WHERE booking_id = $1 FOR UPDATE`, [id]);
-    const payment = paymentResult.rows[0] as { id: string; payment_status: StudioBookingPayment['paymentStatus'] } | undefined;
-    if (!payment) throw AppError.conflict('Payment record is not available for this booking');
-    if (payment.payment_status !== 'unpaid') {
-      throw AppError.conflict(`Payment proof cannot be submitted while payment status is ${payment.payment_status}`);
-    }
-    await client.query(`UPDATE studio_booking_payments SET receipt_url = $2, receipt_public_id = $3,
-      payment_status = 'pending_approval', payment_rejection_reason = NULL, reviewed_by = NULL, reviewed_at = NULL
-      WHERE id = $1`, [payment.id, input.receiptUrl, input.receiptPublicId]);
+    const payment = await createStudioPaymentAttemptInTransaction(client, id, customerId, 'bank_transfer', input.amount, {
+      paymentStatus: 'pending_approval', receiptUrl: input.receiptUrl, receiptPublicId: input.receiptPublicId,
+    });
+    if (!payment) { await client.query('ROLLBACK'); return null; }
     const result = await loadBooking(client, id, customerId, true);
+    await enqueueStudioNotification(client, id, 'payment_receipt_submitted', payment.id,
+      { paymentAmount: payment.amount, paymentReference: payment.reference }, 'customer_and_admins');
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -516,10 +574,137 @@ export async function submitStudioBookingPaymentProof(
   } finally { client.release(); }
 }
 
+export interface StudioPaymentAttemptCreation {
+  id: string;
+  reference: string;
+  amount: number;
+  customerEmail: string;
+}
+
+async function createStudioPaymentAttemptInTransaction(
+  client: PoolClient,
+  bookingId: string,
+  customerId: string,
+  method: StudioBookingPayment['method'],
+  requestedAmount: number | undefined,
+  options: { paymentStatus: 'initializing' | 'pending_approval'; receiptUrl?: string; receiptPublicId?: string },
+): Promise<StudioPaymentAttemptCreation | null> {
+  const bookingResult = await client.query(`SELECT b.id, b.shoot_cost_snapshot, b.initial_deposit_required,
+      b.additional_photo_charges, p.email AS customer_email
+    FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
+    WHERE b.id = $1 AND b.customer_id = $2 AND b.submitted_at IS NOT NULL FOR UPDATE OF b`, [bookingId, customerId]);
+  const booking = bookingResult.rows[0] as Record<string, unknown> | undefined;
+  if (!booking) return null;
+
+  const totalsResult = await client.query(`SELECT
+      (SELECT COALESCE(SUM(amount), 0) FROM studio_booking_payments
+        WHERE booking_id = $1 AND payment_status = 'paid') AS paid_total,
+      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
+        JOIN studio_booking_payments p ON p.id = a.payment_id
+        WHERE p.booking_id = $1 AND p.payment_status = 'paid' AND a.component = 'shoot') AS paid_shoot,
+      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
+        JOIN studio_booking_payments p ON p.id = a.payment_id
+        WHERE p.booking_id = $1 AND p.payment_status = 'paid' AND a.component = 'additional_photos') AS paid_photos,
+      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
+        JOIN studio_booking_payments p ON p.id = a.payment_id
+        WHERE p.booking_id = $1 AND p.payment_status IN ('initializing', 'pending', 'pending_approval') AND a.component = 'shoot') AS reserved_shoot,
+      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
+        JOIN studio_booking_payments p ON p.id = a.payment_id
+        WHERE p.booking_id = $1 AND p.payment_status IN ('initializing', 'pending', 'pending_approval') AND a.component = 'additional_photos') AS reserved_photos,
+      (SELECT COUNT(*) FROM studio_booking_payments
+        WHERE booking_id = $1 AND payment_status IN ('paid', 'initializing', 'pending', 'pending_approval')) AS has_payment,
+      (SELECT COUNT(*) FROM studio_booking_payments
+        WHERE booking_id = $1 AND payment_status IN ('initializing', 'pending', 'pending_approval')) AS has_active_payment`, [bookingId]);
+  const totals = totalsResult.rows[0] as Record<string, unknown>;
+  if (Number(totals['has_active_payment']) > 0) {
+    throw AppError.conflict('A Studio payment is already awaiting verification or admin review');
+  }
+  const shootCost = Number(booking['shoot_cost_snapshot']);
+  const photoCharges = Number(booking['additional_photo_charges']);
+  const totalCost = shootCost + photoCharges;
+  const paid = Number(totals['paid_total']);
+  const reserved = Number(totals['reserved_shoot']) + Number(totals['reserved_photos']);
+  const available = Math.max(0, totalCost - paid - reserved);
+  const firstPayment = Number(totals['has_payment']) === 0;
+  const deposit = Number(booking['initial_deposit_required']);
+  const amount = requestedAmount ?? (firstPayment ? deposit : available);
+  if (!Number.isFinite(amount) || amount <= 0) throw AppError.badRequest('Payment amount must be greater than zero');
+  if (firstPayment && Math.round(amount * 100) !== Math.round(deposit * 100)) {
+    throw AppError.badRequest('The initial payment must equal the required 20% deposit');
+  }
+  if (Math.round(amount * 100) > Math.round(available * 100)) {
+    throw AppError.badRequest('Payment amount exceeds the outstanding booking balance');
+  }
+
+  const allocations = allocateStudioPayment(amount,
+    Math.max(0, shootCost - Number(totals['paid_shoot']) - Number(totals['reserved_shoot'])),
+    Math.max(0, photoCharges - Number(totals['paid_photos']) - Number(totals['reserved_photos'])));
+  const paymentId = randomUUID();
+  const reference = `ALEVA-STUDIO-${paymentId.replaceAll('-', '').toUpperCase()}`;
+  await client.query(`INSERT INTO studio_booking_payments (
+      id, booking_id, payment_method, payment_reference, amount, payment_status,
+      receipt_url, receipt_public_id, submitted_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6 = 'pending_approval' THEN now() ELSE NULL END)`, [
+    paymentId, bookingId, method, reference, amount, options.paymentStatus,
+    options.receiptUrl ?? null, options.receiptPublicId ?? null,
+  ]);
+  for (const allocation of allocations) {
+    await client.query(`INSERT INTO studio_booking_payment_allocations (payment_id, component, amount)
+      VALUES ($1, $2, $3)`, [paymentId, allocation.component, allocation.amount]);
+  }
+  return { id: paymentId, reference, amount, customerEmail: booking['customer_email'] as string };
+}
+
+export async function createStudioPaystackPaymentAttempt(
+  bookingId: string,
+  customerId: string,
+  amount?: number,
+): Promise<StudioPaymentAttemptCreation | null> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Reuse an initialization whose network request may have timed out. The
+    // same reference is idempotent at Paystack and prevents a second charge.
+    const existing = await client.query(`SELECT p.id, p.payment_reference, p.amount, pr.email
+      FROM studio_booking_payments p
+      JOIN studio_bookings b ON b.id = p.booking_id
+      JOIN profiles pr ON pr.id = b.customer_id
+      WHERE p.booking_id = $1 AND b.customer_id = $2 AND b.submitted_at IS NOT NULL
+        AND p.payment_method = 'paystack' AND p.payment_status = 'initializing'
+      FOR UPDATE OF p`, [bookingId, customerId]);
+    const inFlight = existing.rows[0] as { id: string; payment_reference: string; amount: number; email: string } | undefined;
+    if (inFlight) {
+      if (amount !== undefined && Math.round(amount * 100) !== Math.round(Number(inFlight.amount) * 100)) {
+        throw AppError.conflict('A Paystack payment for a different amount is already initializing');
+      }
+      await client.query('COMMIT');
+      return { id: inFlight.id, reference: inFlight.payment_reference, amount: Number(inFlight.amount), customerEmail: inFlight.email };
+    }
+    const payment = await createStudioPaymentAttemptInTransaction(client, bookingId, customerId, 'paystack', amount, {
+      paymentStatus: 'initializing',
+    });
+    if (!payment) { await client.query('ROLLBACK'); return null; }
+    await client.query('COMMIT');
+    return payment;
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}
+
+export async function saveStudioPaystackInitialization(
+  paymentId: string,
+  details: { authorizationUrl: string; accessCode: string },
+): Promise<void> {
+  await pool.query(`UPDATE studio_booking_payments SET payment_status = 'pending',
+    authorization_url = $2, access_code = $3, submitted_at = COALESCE(submitted_at, now())
+    WHERE id = $1 AND payment_method = 'paystack' AND payment_status = 'initializing'`,
+  [paymentId, details.authorizationUrl, details.accessCode]);
+}
+
 export async function decideStudioBookingPayment(
   id: string,
   adminProfileId: string,
   input: StudioBookingPaymentDecisionInput,
+  paymentId?: string,
 ): Promise<StudioBooking | null> {
   const client = await pool.connect();
   try {
@@ -527,17 +712,33 @@ export async function decideStudioBookingPayment(
     const booking = await client.query(`SELECT id FROM studio_bookings
       WHERE id = $1 AND submitted_at IS NOT NULL FOR UPDATE`, [id]);
     if (!booking.rows[0]) { await client.query('ROLLBACK'); return null; }
-    const paymentResult = await client.query(`SELECT id, payment_status FROM studio_booking_payments
-      WHERE booking_id = $1 FOR UPDATE`, [id]);
-    const payment = paymentResult.rows[0] as { id: string; payment_status: StudioBookingPayment['paymentStatus'] } | undefined;
-    if (!payment) throw AppError.conflict('Payment record is not available for this booking');
+    const paymentResult = await client.query(`SELECT id, payment_status, payment_method, amount FROM studio_booking_payments
+      WHERE booking_id = $1 AND ($2::uuid IS NULL OR id = $2)
+      AND payment_status = 'pending_approval' ORDER BY created_at DESC FOR UPDATE`, [id, paymentId ?? null]);
+    if (!paymentResult.rows.length) throw AppError.conflict('Pending bank transfer payment is not available');
+    if (!paymentId && paymentResult.rows.length > 1) {
+      throw AppError.conflict('Specify paymentId when more than one bank transfer is pending review');
+    }
+    const payment = paymentResult.rows[0] as { id: string; payment_status: StudioBookingPayment['paymentStatus']; payment_method: string; amount: number };
+    if (payment.payment_method !== 'bank_transfer') throw AppError.badRequest('Only bank transfer payments can be reviewed manually');
     if (payment.payment_status !== 'pending_approval') {
       throw AppError.conflict(`Payment cannot be reviewed while payment status is ${payment.payment_status}`);
     }
+    const priorPaid = await client.query(`SELECT COUNT(*)::int AS count FROM studio_booking_payments
+      WHERE booking_id = $1 AND payment_status = 'paid' AND id <> $2`, [id, payment.id]);
     const reason = input.paymentStatus === 'rejected' ? input.paymentRejectionReason : null;
     await client.query(`UPDATE studio_booking_payments SET payment_status = $2,
-      payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now()
+      payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now(),
+      approved_at = CASE WHEN $2 = 'paid' THEN now() ELSE NULL END
       WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId]);
+    if (input.paymentStatus === 'paid') {
+      await enqueueStudioNotification(client, id, 'payment_approved', payment.id, { paymentAmount: Number(payment.amount) });
+      if (Number((priorPaid.rows[0] as { count: number }).count) === 0) await enqueueStudioCalendarSync(client, id, 'create');
+    } else {
+      await enqueueStudioNotification(client, id, 'payment_rejected', payment.id, {
+        paymentAmount: Number(payment.amount), rejectionReason: reason,
+      });
+    }
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
     return result;
@@ -546,13 +747,69 @@ export async function decideStudioBookingPayment(
     throw error;
   } finally { client.release(); }
 }
+
+export async function findStudioPaystackPaymentByReference(reference: string): Promise<{
+  id: string; bookingId: string; amount: number; status: StudioBookingPayment['paymentStatus'];
+}> {
+  const result = await pool.query(`SELECT id, booking_id, amount, payment_status
+    FROM studio_booking_payments WHERE payment_reference = $1 AND payment_method = 'paystack'`, [reference]);
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (!row) throw AppError.notFound('Studio payment reference not found');
+  return {
+    id: row['id'] as string,
+    bookingId: row['booking_id'] as string,
+    amount: Number(row['amount']),
+    status: row['payment_status'] as StudioBookingPayment['paymentStatus'],
+  };
+}
+
+export async function completeStudioPaystackPayment(
+  reference: string,
+  outcome: 'paid' | 'failed',
+): Promise<{ id: string; bookingId: string; status: StudioBookingPayment['paymentStatus'] }> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const lookup = await client.query(`SELECT id, booking_id FROM studio_booking_payments
+      WHERE payment_reference = $1 AND payment_method = 'paystack'`, [reference]);
+    const found = lookup.rows[0] as { id: string; booking_id: string } | undefined;
+    if (!found) throw AppError.notFound('Studio payment reference not found');
+    await client.query('SELECT id FROM studio_bookings WHERE id = $1 FOR UPDATE', [found.booking_id]);
+    const paymentResult = await client.query(`SELECT id, booking_id, payment_status FROM studio_booking_payments
+      WHERE id = $1 AND payment_method = 'paystack' FOR UPDATE`, [found.id]);
+    const payment = paymentResult.rows[0] as { id: string; booking_id: string; payment_status: StudioBookingPayment['paymentStatus'] };
+    if (payment.payment_status === 'paid') {
+      await client.query('COMMIT');
+      return { id: payment.id, bookingId: payment.booking_id, status: 'paid' };
+    }
+    if (outcome === 'paid') {
+      const priorPaid = await client.query(`SELECT COUNT(*)::int AS count FROM studio_booking_payments
+        WHERE booking_id = $1 AND payment_status = 'paid' AND id <> $2`, [payment.booking_id, payment.id]);
+      await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid',
+        approved_at = COALESCE(approved_at, now()), submitted_at = COALESCE(submitted_at, now())
+        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id]);
+      await enqueueStudioNotification(client, payment.booking_id, 'payment_approved', payment.id, {});
+      if (Number((priorPaid.rows[0] as { count: number }).count) === 0) {
+        await enqueueStudioCalendarSync(client, payment.booking_id, 'create');
+      }
+    } else {
+      await client.query(`UPDATE studio_booking_payments SET payment_status = 'failed'
+        WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);
+    }
+    const updated = await client.query('SELECT payment_status FROM studio_booking_payments WHERE id = $1', [payment.id]);
+    const status = (updated.rows[0] as { payment_status: StudioBookingPayment['paymentStatus'] }).payment_status;
+    await client.query('COMMIT');
+    return { id: payment.id, bookingId: payment.booking_id, status };
+  } catch (error) { await client.query('ROLLBACK'); throw error; }
+  finally { client.release(); }
+}
 export async function updateStudioBookingDraft(id: string, customerId: string, input: UpdateStudioBookingDraftInput): Promise<StudioBooking | null> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const currentResult = await client.query("SELECT service_id, availability_date_id FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND status = 'draft' FOR UPDATE", [id, customerId]);
     if (!currentResult.rows[0]) { await client.query('ROLLBACK'); return null; }
-    const previousServiceId = (currentResult.rows[0] as { service_id: string | null }).service_id;
+    const currentServiceId = (currentResult.rows[0] as { service_id: string | null }).service_id;
     const previousDateId = (currentResult.rows[0] as { availability_date_id: string | null }).availability_date_id;
     const columns: Record<string, string> = {
       serviceId: 'service_id', bookingDate: 'booking_date', bookedStartTime: 'booked_start_time',
@@ -582,8 +839,14 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
       values.push(null); updates.push(`availability_slot_id = $${values.length}`);
     }
     if (updates.length) { values.push(id); await client.query(`UPDATE studio_bookings SET ${updates.join(', ')} WHERE id = $${values.length}`, values); }
+    const selectedInspirationIds = input.inspirationIds ??
+      ((await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id])).rows as { inspiration_id: string }[])
+        .map((row) => row.inspiration_id);
+    const serviceId = input.serviceId === undefined ? currentServiceId : input.serviceId;
+    if (serviceId && selectedInspirationIds.length) {
+      await loadActiveServiceInspirations(client, serviceId, selectedInspirationIds);
+    }
     if (input.inspirationIds !== undefined) await syncDraftInspirations(client, id, input.inspirationIds);
-    else if (input.serviceId !== undefined && input.serviceId !== previousServiceId) await syncDraftInspirations(client, id, []);
     const updated = await loadBooking(client, id, customerId);
     await client.query('COMMIT');
     return updated;
@@ -667,11 +930,15 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     await client.query(`UPDATE studio_bookings SET status = 'pending_review', submitted_at = now(),
       availability_date_id = NULL, availability_slot_id = NULL,
       booking_date = $2::date, booked_start_time = $3::time, booked_end_time = $4::time,
-      items = $5::jsonb, booking_total = $6, makeup_start_date = NULL, makeup_start_time = NULL,
+      items = $5::jsonb, booking_total = $6, shoot_cost_snapshot = $6,
+      initial_deposit_required = $7, included_photo_allowance_snapshot = $8,
+      additional_photo_rate_snapshot = $9, additional_photo_count = 0,
+      additional_photo_charges = 0, makeup_start_date = NULL, makeup_start_time = NULL,
       makeup_end_date = NULL, makeup_end_time = NULL WHERE id = $1`,
-    [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total]);
-    await createStudioPaymentRecord(client, id, catalog.total);
+    [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
+      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
     const booking = await loadBooking(client, id, customerId, true);
+    if (booking) await enqueueStudioNotification(client, id, 'booking_submitted', 'submitted', {}, 'customer_and_admins');
     await client.query('COMMIT');
     return booking;
   } catch (error) { await client.query('ROLLBACK'); throw error; }

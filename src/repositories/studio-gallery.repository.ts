@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
+import { enqueueStudioNotification } from './studio-integrations.repository.js';
 import type {
   CreateStudioBookingGalleryInput, CreateStudioGalleryEditInput, CreateStudioGalleryPhotoInput,
   CustomerStudioGallerySelectionInput, StudioBookingGallery, StudioBookingGallerySummary, StudioGalleryEdit, StudioGalleryFilters,
@@ -118,13 +120,40 @@ export async function replaceCustomerStudioGallerySelections(id: string, custome
 }
 export async function submitCustomerStudioGallerySelections(id: string, customerId: string): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const gallery = await client.query(`SELECT g.id, g.status, g.selection_submitted_at
+    const gallery = await client.query(`SELECT g.id, g.booking_id, g.status, g.selection_submitted_at
       FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
       WHERE g.id = $1 AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
     if (!gallery.rows[0] || (gallery.rows[0] as Record<string, unknown>)['status'] !== 'available') return null;
-    if (!(gallery.rows[0] as Record<string, unknown>)['selection_submitted_at']) {
-      await client.query('UPDATE studio_booking_galleries SET selection_submitted_at = now(), updated_at = now() WHERE id = $1', [id]);
+    const galleryRow = gallery.rows[0] as Record<string, unknown>;
+    if (galleryRow['selection_submitted_at']) return findDetail(client, id, customerId);
+    const bookingId = galleryRow['booking_id'] as string;
+    const bookingResult = await client.query(`SELECT shoot_cost_snapshot, included_photo_allowance_snapshot,
+        additional_photo_rate_snapshot, items
+      FROM studio_bookings WHERE id = $1 FOR UPDATE`, [bookingId]);
+    const booking = bookingResult.rows[0] as Record<string, unknown> | undefined;
+    if (!booking) return null;
+    const selectedResult = await client.query('SELECT COUNT(*)::int AS count FROM studio_gallery_photo_selections WHERE gallery_id = $1', [id]);
+    const selectedCount = Number((selectedResult.rows[0] as { count: number }).count);
+    const extraCount = Math.max(0, selectedCount - Number(booking['included_photo_allowance_snapshot']));
+    const rateCents = Math.round(Number(booking['additional_photo_rate_snapshot']) * 100);
+    const charges = Math.round(extraCount * rateCents) / 100;
+    const shootCost = Number(booking['shoot_cost_snapshot']);
+    const items = Array.isArray(booking['items']) ? booking['items'] as Record<string, unknown>[] : [];
+    const billItems = items.filter((item) => item['itemType'] !== 'additional_photos');
+    if (extraCount > 0) {
+      billItems.push({
+        itemType: 'additional_photos', originalId: 'additional-photos', slug: null,
+        name: 'Additional edited photographs', description: null, tagline: null,
+        imageUrl: null, imagePublicId: null, images: [], kind: null,
+        quantity: extraCount, unitPrice: rateCents / 100, subtotal: charges,
+        durationMinutes: null, estimatedPhotoCount: null,
+      });
     }
+    await client.query(`UPDATE studio_bookings SET additional_photo_count = $2,
+      additional_photo_charges = $3, booking_total = $4, items = $5::jsonb WHERE id = $1`,
+    [bookingId, extraCount, charges, shootCost + charges, JSON.stringify(billItems)]);
+    await client.query('UPDATE studio_booking_galleries SET selection_submitted_at = now(), updated_at = now() WHERE id = $1', [id]);
+    await enqueueStudioNotification(client, bookingId, 'photo_selections_submitted', id, {}, 'customer_and_admins');
     return findDetail(client, id, customerId);
   });
 }
@@ -139,7 +168,7 @@ export async function createStudioGallery(input: CreateStudioBookingGalleryInput
 }
 export async function updateStudioGallery(id: string, input: UpdateStudioBookingGalleryInput): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const current = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [id]);
+    const current = await client.query('SELECT id, booking_id, status FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [id]);
     if (!current.rows.length) return null;
     if (input.status === 'available') {
       const count = await client.query('SELECT COUNT(*)::int AS count FROM studio_gallery_photos WHERE gallery_id = $1', [id]);
@@ -149,6 +178,11 @@ export async function updateStudioGallery(id: string, input: UpdateStudioBooking
     if (input.title !== undefined) { values.push(input.title); fields.push(`title = $${values.length}`); }
     if (input.status !== undefined) { values.push(input.status); fields.push(`status = $${values.length}`); }
     if (fields.length) { values.push(id); await client.query(`UPDATE studio_booking_galleries SET ${fields.join(', ')} WHERE id = $${values.length}`, values); }
+    const oldStatus = (current.rows[0] as { status: string }).status;
+    if (input.status === 'available' && oldStatus !== 'available') {
+      await enqueueStudioNotification(client, (current.rows[0] as { booking_id: string }).booking_id,
+        'gallery_available', `${id}:${randomUUID()}`);
+    }
     return findDetail(client, id);
   });
 }
@@ -185,8 +219,10 @@ export async function createStudioGalleryEdit(galleryId: string, input: CreateSt
   return withTransaction(async (client) => {
     const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
     if (!gallery.rows.length) return null;
+    await assertPhotoChargesSettled(client, galleryId);
     await client.query(`INSERT INTO studio_gallery_edits (gallery_id, original_photo_id, image_url, image_public_id, caption)
       VALUES ($1, $2, $3, $4, $5)`, [galleryId, input.originalPhotoId ?? null, input.imageUrl, input.imagePublicId, input.caption ?? null]);
+    await enqueueEditedPhotosReadyIfComplete(client, galleryId);
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
     return findDetail(client, galleryId);
   });
@@ -195,6 +231,7 @@ export async function updateStudioGalleryEdit(galleryId: string, editId: string,
   return withTransaction(async (client) => {
     const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
     if (!gallery.rows.length) return null;
+    await assertPhotoChargesSettled(client, galleryId);
     const columns: Record<string, string> = { imageUrl: 'image_url', imagePublicId: 'image_public_id', originalPhotoId: 'original_photo_id', caption: 'caption' };
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {
@@ -205,9 +242,39 @@ export async function updateStudioGalleryEdit(galleryId: string, editId: string,
     const result = await client.query(`UPDATE studio_gallery_edits SET ${updates.join(', ')}
       WHERE gallery_id = $${values.length - 1} AND id = $${values.length} RETURNING id`, values);
     if (!result.rows.length) return null;
+    await enqueueEditedPhotosReadyIfComplete(client, galleryId);
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
     return findDetail(client, galleryId);
   });
+}
+
+async function enqueueEditedPhotosReadyIfComplete(client: PoolClient, galleryId: string): Promise<void> {
+  const result = await client.query(`SELECT g.booking_id,
+      (SELECT COUNT(*)::int FROM studio_gallery_photo_selections s WHERE s.gallery_id = g.id) AS selected_count,
+      (SELECT COUNT(DISTINCT e.original_photo_id)::int FROM studio_gallery_edits e
+        JOIN studio_gallery_photo_selections s ON s.gallery_id = e.gallery_id AND s.original_photo_id = e.original_photo_id
+        WHERE e.gallery_id = g.id) AS edited_selected_count
+    FROM studio_booking_galleries g WHERE g.id = $1 AND g.selection_submitted_at IS NOT NULL`, [galleryId]);
+  const row = result.rows[0] as { booking_id: string; selected_count: number; edited_selected_count: number } | undefined;
+  if (row && row.selected_count > 0 && row.edited_selected_count >= row.selected_count) {
+    await enqueueStudioNotification(client, row.booking_id, 'edited_photos_ready', galleryId);
+  }
+}
+
+async function assertPhotoChargesSettled(client: PoolClient, galleryId: string): Promise<void> {
+  const result = await client.query(`SELECT g.selection_submitted_at, b.additional_photo_charges,
+      COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
+        JOIN studio_booking_payments p ON p.id = a.payment_id
+        WHERE p.booking_id = b.id AND p.payment_status = 'paid'
+          AND a.component = 'additional_photos'), 0) AS paid_additional_photos
+    FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
+    WHERE g.id = $1`, [galleryId]);
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (!row) throw AppError.notFound('Studio gallery not found');
+  if (!row['selection_submitted_at']) throw AppError.conflict('Customer photo selections must be submitted before editing begins');
+  if (Number(row['paid_additional_photos']) < Number(row['additional_photo_charges'])) {
+    throw AppError.conflict('Additional-photo charges must be paid before editing begins');
+  }
 }
 export async function deleteStudioGalleryEdit(galleryId: string, editId: string): Promise<boolean> {
   return withTransaction(async (client) => {

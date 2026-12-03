@@ -7,10 +7,12 @@ export interface StudioService {
   startingPrice: number | null;
   durationMinutes: number | null;
   estimatedPhotoCount: number | null;
+  includedPhotoCount: number;
   coverImageUrl: string | null;
   coverImagePublicId: string | null;
   metadata: Record<string, unknown>;
   moods: StudioServiceMood[];
+  inspirations: StudioServiceInspiration[];
   isActive: boolean;
   sortOrder: number;
   createdAt: string;
@@ -23,6 +25,18 @@ export interface StudioServiceMood {
   slug: string;
   imageUrl: string | null;
   additionalPrice: number | null;
+}
+
+export interface StudioServiceInspiration {
+  id: string;
+  title: string;
+  description: string | null;
+  imageUrl: string;
+  imagePublicId: string;
+  kind: 'photo_inspiration' | 'makeup_look';
+  price: number | null;
+  isActive: boolean;
+  sortOrder: number;
 }
 
 export interface StudioMood {
@@ -56,6 +70,7 @@ export interface StudioInspiration {
 export interface CreateStudioServiceInput {
   name: string; slug: string; description?: string | null; tagline?: string | null;
   startingPrice?: number | null; durationMinutes?: number | null; estimatedPhotoCount?: number | null;
+  includedPhotoCount?: number;
   coverImageUrl?: string | null; coverImagePublicId?: string | null;
   metadata?: Record<string, unknown>; isActive?: boolean; sortOrder?: number;
   moods?: StudioServiceMoodInput[];
