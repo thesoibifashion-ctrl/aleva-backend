@@ -1264,4 +1264,16 @@ Deploy the compiled Node.js service to Pxxl and configure the documented runtime
 
 Set `NODE_ENV=production`. The server uses SSL for PostgreSQL connections in production.
 
-After deployment, use the configured Pxxl URL as the API base URL and set `FRONTEND_URL` to the customer storefront live URL, `ADMIN_URL` to the admin dashboard live URL, and `LIVE_URL` to any additional allowed frontend origin. CORS also retains the local storefront (`localhost:3000`, `localhost:5173`) and admin (`localhost:3001`) development origins.
+For the Aleva Netlify deployment, set the backend's `FRONTEND_URL` and `LIVE_URL` to `https://aleva-frontend.netlify.app` and `ADMIN_URL` to `https://aleva-admin.netlify.app`. These values are included in the credentialed CORS allowlist; keep the existing local origins (`http://localhost:3000`, `http://localhost:5173`, and `http://localhost:3001`) for development. The CORS middleware also handles preflight `OPTIONS` requests and allows the existing `Content-Type` and `Authorization` headers and HTTP methods.
+
+Set `NEXT_PUBLIC_API_BASE_URL` in the Aleva storefront's Netlify build environment and `VITE_API_BASE_URL` in the Aleva admin's Netlify build environment to the public backend API base URL. Do not put Google client secrets in either frontend.
+
+The backend exposes Google Sign-In as a backend-owned authorization-code flow at `GET /api/auth/google`, using the single `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` pair. The inspected storefront and admin code currently have no Google sign-in button or call to this endpoint, and neither app configures a Google client ID. Adding the Cloud Console origins below does not by itself wire Google sign-in into either UI. In Google Cloud Console, configure the backend's Web application OAuth client with these Authorized JavaScript origins:
+
+- `https://aleva-frontend.netlify.app`
+- `https://aleva-admin.netlify.app`
+- `http://localhost:3000`
+- `http://localhost:3001`
+- `http://localhost:5173`
+
+The required Authorized redirect URI is the value of `GOOGLE_OAUTH_REDIRECT_URI`. The current local configuration is `http://localhost:5001/api/auth/google/callback`. For production, set this variable to `https://<public-backend-host>/api/auth/google/callback` and add that exact URL in Google Cloud Console; replace the host with the actual public API hostname and keep it identical to the backend setting. The callback is on the backend, not either Netlify site. The Studio Calendar integration has a separate callback controlled by `GOOGLE_CALENDAR_OAUTH_REDIRECT_URI` and is not the sign-in callback.

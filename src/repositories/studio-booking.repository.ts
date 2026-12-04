@@ -6,7 +6,6 @@ import { getStudioDateAndTime } from '../utils/studioTime.js';
 import { env } from '../config/env.js';
 import { calculateStudioBookingFinancialSummary, calculateStudioDeposit } from '../utils/studio-booking-finance.js';
 import { allocateStudioPayment } from '../utils/studio-booking-finance.js';
-import { enqueueStudioCalendarSync, enqueueStudioNotification } from './studio-integrations.repository.js';
 import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
 import type {
   AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBooking,
@@ -372,7 +371,6 @@ export async function createDirectStudioBooking(
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     const booking = await loadBooking(client, bookingId, customerId, true);
     if (!booking) throw new Error('Created Studio booking was not found');
-    await enqueueStudioNotification(client, bookingId, 'booking_submitted', 'submitted', {}, 'customer_and_admins');
     await client.query('COMMIT');
     return booking;
   } catch (error) {
@@ -389,7 +387,7 @@ export async function updateSubmittedStudioBooking(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time, booked_end_time,
+    const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items
       FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
     const current = currentResult.rows[0] as Record<string, unknown> | undefined;
@@ -475,14 +473,6 @@ export async function updateSubmittedStudioBooking(
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
       calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
     const updated = await loadBooking(client, id, customerId, true);
-    const previousDate = dateString(current['booking_date']);
-    const previousTime = String(current['booked_start_time']).slice(0, 5);
-    const previousEndTime = String(current['booked_end_time']).slice(0, 5);
-    if (previousDate !== bookingDate || previousTime !== bookedStartTime || previousEndTime !== endTime) {
-      const scheduleKey = randomUUID();
-      await enqueueStudioNotification(client, id, 'booking_rescheduled', scheduleKey);
-      await enqueueStudioCalendarSync(client, id, 'update');
-    }
     await client.query('COMMIT');
     return updated;
   } catch (error) {
@@ -564,8 +554,6 @@ export async function submitStudioBookingPaymentProof(
     });
     if (!payment) { await client.query('ROLLBACK'); return null; }
     const result = await loadBooking(client, id, customerId, true);
-    await enqueueStudioNotification(client, id, 'payment_receipt_submitted', payment.id,
-      { paymentAmount: payment.amount, paymentReference: payment.reference }, 'customer_and_admins');
     await client.query('COMMIT');
     return result;
   } catch (error) {
@@ -697,8 +685,7 @@ export async function saveStudioPaystackInitialization(
   await pool.query(`UPDATE studio_booking_payments SET payment_status = 'pending',
     authorization_url = $2, access_code = $3, submitted_at = COALESCE(submitted_at, now())
     WHERE id = $1 AND payment_method = 'paystack' AND payment_status = 'initializing'`,
-  [paymentId, details.authorizationUrl, details.accessCode]);
-}
+  [paymentId, details.authorizationUrl, details.accessCode]);}
 
 export async function decideStudioBookingPayment(
   id: string,
@@ -712,33 +699,23 @@ export async function decideStudioBookingPayment(
     const booking = await client.query(`SELECT id FROM studio_bookings
       WHERE id = $1 AND submitted_at IS NOT NULL FOR UPDATE`, [id]);
     if (!booking.rows[0]) { await client.query('ROLLBACK'); return null; }
-    const paymentResult = await client.query(`SELECT id, payment_status, payment_method, amount FROM studio_booking_payments
+    const paymentResult = await client.query(`SELECT id, payment_status, payment_method FROM studio_booking_payments
       WHERE booking_id = $1 AND ($2::uuid IS NULL OR id = $2)
       AND payment_status = 'pending_approval' ORDER BY created_at DESC FOR UPDATE`, [id, paymentId ?? null]);
     if (!paymentResult.rows.length) throw AppError.conflict('Pending bank transfer payment is not available');
     if (!paymentId && paymentResult.rows.length > 1) {
       throw AppError.conflict('Specify paymentId when more than one bank transfer is pending review');
     }
-    const payment = paymentResult.rows[0] as { id: string; payment_status: StudioBookingPayment['paymentStatus']; payment_method: string; amount: number };
+    const payment = paymentResult.rows[0] as { id: string; payment_status: StudioBookingPayment['paymentStatus']; payment_method: string };
     if (payment.payment_method !== 'bank_transfer') throw AppError.badRequest('Only bank transfer payments can be reviewed manually');
     if (payment.payment_status !== 'pending_approval') {
       throw AppError.conflict(`Payment cannot be reviewed while payment status is ${payment.payment_status}`);
     }
-    const priorPaid = await client.query(`SELECT COUNT(*)::int AS count FROM studio_booking_payments
-      WHERE booking_id = $1 AND payment_status = 'paid' AND id <> $2`, [id, payment.id]);
     const reason = input.paymentStatus === 'rejected' ? input.paymentRejectionReason : null;
     await client.query(`UPDATE studio_booking_payments SET payment_status = $2,
       payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now(),
       approved_at = CASE WHEN $2 = 'paid' THEN now() ELSE NULL END
       WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId]);
-    if (input.paymentStatus === 'paid') {
-      await enqueueStudioNotification(client, id, 'payment_approved', payment.id, { paymentAmount: Number(payment.amount) });
-      if (Number((priorPaid.rows[0] as { count: number }).count) === 0) await enqueueStudioCalendarSync(client, id, 'create');
-    } else {
-      await enqueueStudioNotification(client, id, 'payment_rejected', payment.id, {
-        paymentAmount: Number(payment.amount), rejectionReason: reason,
-      });
-    }
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
     return result;
@@ -783,15 +760,9 @@ export async function completeStudioPaystackPayment(
       return { id: payment.id, bookingId: payment.booking_id, status: 'paid' };
     }
     if (outcome === 'paid') {
-      const priorPaid = await client.query(`SELECT COUNT(*)::int AS count FROM studio_booking_payments
-        WHERE booking_id = $1 AND payment_status = 'paid' AND id <> $2`, [payment.booking_id, payment.id]);
       await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid',
         approved_at = COALESCE(approved_at, now()), submitted_at = COALESCE(submitted_at, now())
         WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id]);
-      await enqueueStudioNotification(client, payment.booking_id, 'payment_approved', payment.id, {});
-      if (Number((priorPaid.rows[0] as { count: number }).count) === 0) {
-        await enqueueStudioCalendarSync(client, payment.booking_id, 'create');
-      }
     } else {
       await client.query(`UPDATE studio_booking_payments SET payment_status = 'failed'
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);
@@ -938,7 +909,6 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
       calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
     const booking = await loadBooking(client, id, customerId, true);
-    if (booking) await enqueueStudioNotification(client, id, 'booking_submitted', 'submitted', {}, 'customer_and_admins');
     await client.query('COMMIT');
     return booking;
   } catch (error) { await client.query('ROLLBACK'); throw error; }
