@@ -11,6 +11,7 @@ const uniqueUuidArray = z.array(z.string().uuid()).max(100).default([])
 export const createDirectStudioBookingSchema = z.object({
   serviceId: z.string().uuid(),
   inspirationIds: uniqueUuidArray,
+  moodIds: uniqueUuidArray,
   makeupServiceIds: uniqueUuidArray,
   bookingDate: bookingDateSchema,
   bookedStartTime: bookingStartTimeSchema,
@@ -25,6 +26,7 @@ export const createDirectStudioBookingSchema = z.object({
 export const updateSubmittedStudioBookingSchema = z.object({
   serviceId: z.string().uuid().optional(),
   inspirationIds: uniqueUuidArray.optional(),
+  moodIds: uniqueUuidArray.optional(),
   makeupServiceIds: uniqueUuidArray.optional(),
   bookingDate: bookingDateSchema.optional(),
   bookedStartTime: bookingStartTimeSchema.optional(),
@@ -64,6 +66,7 @@ export const updateStudioBookingDraftSchema = z.object({
   availabilityDateId: z.string().uuid().nullable().optional(),
   availabilitySlotId: z.string().uuid().nullable().optional(),
   inspirationIds: z.array(z.string().uuid()).max(100).optional(),
+  moodIds: uniqueUuidArray.optional(),
   preferredLocation: z.string().trim().max(2000).nullable().optional(),
   numberOfPeople: z.number().int().positive().nullable().optional(),
   specialRequests: z.string().trim().max(10_000).nullable().optional(),

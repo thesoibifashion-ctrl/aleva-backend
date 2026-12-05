@@ -6,6 +6,7 @@ import { getStudioDateAndTime } from '../utils/studioTime.js';
 import { env } from '../config/env.js';
 import { calculateStudioBookingFinancialSummary, calculateStudioDeposit } from '../utils/studio-booking-finance.js';
 import { allocateStudioPayment } from '../utils/studio-booking-finance.js';
+import { assertStudioMoodSelection } from '../utils/studio-mood-selection.js';
 import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
 import type {
   AdminStudioBookingFilters, CreateDirectStudioBookingInput, StudioBooking,
@@ -36,6 +37,13 @@ const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
   ) ORDER BY i.title)
     FROM studio_booking_inspirations bi JOIN studio_inspirations i ON i.id = bi.inspiration_id
     WHERE bi.booking_id = b.id), '[]'::json) AS inspirations,
+  COALESCE((SELECT json_agg(json_build_object(
+    'id', m.id, 'name', m.name, 'slug', m.slug, 'description', m.description,
+    'imageUrl', m.image_url, 'additionalPrice', sm.additional_price
+  ) ORDER BY m.name)
+    FROM studio_booking_moods bm JOIN studio_moods m ON m.id = bm.mood_id
+    LEFT JOIN studio_service_moods sm ON sm.service_id = b.service_id AND sm.mood_id = bm.mood_id
+    WHERE bm.booking_id = b.id), '[]'::json) AS moods,
   COALESCE((SELECT json_agg(json_build_object(
     'id', sp.id, 'paymentType', sp.payment_type, 'method', sp.payment_method,
     'reference', sp.payment_reference, 'amount', sp.amount, 'paymentStatus', sp.payment_status,
@@ -73,6 +81,7 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   const hasSlot = row['detail_slot_id'] !== null && row['detail_slot_id'] !== undefined;
   const hasBookingDate = row['booking_date'] !== null && row['booking_date'] !== undefined;
   const inspirationRows = (row['inspirations'] as Record<string, unknown>[] | null) ?? [];
+  const moodRows = (row['moods'] as Record<string, unknown>[] | null) ?? [];
   const items = Array.isArray(row['items']) ? row['items'] as StudioBookingItem[] : [];
   const serviceSnapshot = items.find((item) => item.itemType === 'studio_service');
   const payments = ((row['payments'] as Record<string, unknown>[] | null) ?? []).map((payment) => ({
@@ -174,6 +183,16 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
       configuredPrice: nullableNumber(inspiration['configuredPrice']),
       makeupPriceSnapshot: nullableNumber(inspiration['makeupPriceSnapshot']),
     })),
+    moods: items.some((item) => item.itemType === 'mood') ? items
+      .filter((item) => item.itemType === 'mood').map((item) => ({
+        id: item.originalId, name: item.name, slug: item.slug ?? '', description: item.description,
+        imageUrl: item.imageUrl, additionalPrice: item.unitPrice,
+      })) : moodRows.map((mood) => ({
+      id: mood['id'] as string, name: mood['name'] as string, slug: mood['slug'] as string,
+      description: (mood['description'] as string | null) ?? null,
+      imageUrl: (mood['imageUrl'] as string | null) ?? null,
+      additionalPrice: nullableNumber(mood['additionalPrice']),
+    })),
     createdAt: new Date(row['created_at'] as string | Date).toISOString(),
     updatedAt: new Date(row['updated_at'] as string | Date).toISOString(),
   };
@@ -189,6 +208,12 @@ async function syncDraftInspirations(client: PoolClient, bookingId: string, ids:
   const uniqueIds = [...new Set(ids)];
   for (const inspirationId of uniqueIds) {
     await client.query('INSERT INTO studio_booking_inspirations (booking_id, inspiration_id) VALUES ($1, $2)', [bookingId, inspirationId]);
+  }
+}
+async function syncBookingMoods(client: PoolClient, bookingId: string, ids: string[]): Promise<void> {
+  await client.query('DELETE FROM studio_booking_moods WHERE booking_id = $1', [bookingId]);
+  for (const moodId of ids) {
+    await client.query('INSERT INTO studio_booking_moods (booking_id, mood_id) VALUES ($1, $2)', [bookingId, moodId]);
   }
 }
 
@@ -208,6 +233,27 @@ async function loadActiveServiceInspirations(
   return inspirations.rows as Record<string, unknown>[];
 }
 
+async function loadActiveServiceMoods(
+  client: PoolClient,
+  serviceId: string,
+  moodIds: string[],
+): Promise<Record<string, unknown>[]> {
+  if (!moodIds.length) return [];
+  const moods = await client.query(`SELECT id, is_active FROM studio_moods
+    WHERE id = ANY($1::uuid[]) ORDER BY id FOR SHARE`, [moodIds]);
+  const assignments = await client.query(`SELECT mood_id FROM studio_service_moods
+    WHERE service_id = $1 AND mood_id = ANY($2::uuid[]) ORDER BY mood_id FOR SHARE`, [serviceId, moodIds]);
+  const activeIds = (moods.rows as { id: string; is_active: boolean }[])
+    .filter((mood) => mood.is_active).map((mood) => mood.id);
+  const associatedIds = (assignments.rows as { mood_id: string }[]).map((row) => row.mood_id);
+  assertStudioMoodSelection(moodIds, activeIds, associatedIds);
+  const result = await client.query(`SELECT m.id, m.name, m.slug, m.description, m.image_url, sm.additional_price
+    FROM studio_service_moods sm JOIN studio_moods m ON m.id = sm.mood_id
+    WHERE sm.service_id = $1 AND sm.mood_id = ANY($2::uuid[]) AND m.is_active = true
+    ORDER BY m.id FOR SHARE OF sm, m`, [serviceId, moodIds]);
+  return result.rows as Record<string, unknown>[];
+}
+
 interface BookingCatalogSnapshot {
   items: StudioBookingItem[];
   total: number;
@@ -220,6 +266,7 @@ async function createBookingCatalogSnapshot(
   client: PoolClient,
   serviceId: string,
   inspirationIds: string[],
+  moodIds: string[],
   makeupServiceIds: string[],
 ): Promise<BookingCatalogSnapshot> {
   const serviceResult = await client.query(`SELECT id, name, slug, description, tagline, starting_price, duration_minutes,
@@ -230,6 +277,7 @@ async function createBookingCatalogSnapshot(
   if (service['starting_price'] === null) throw AppError.conflict('The selected Studio service does not have a configured base price');
 
   const inspirationRows = await loadActiveServiceInspirations(client, serviceId, inspirationIds);
+  const moodRows = await loadActiveServiceMoods(client, serviceId, moodIds);
   const makeupResult = makeupServiceIds.length ? await client.query(`SELECT id, name, description, slug, starting_price, duration_minutes, images
     FROM makeup_services WHERE id = ANY($1::uuid[]) AND is_active = true ORDER BY id FOR SHARE`, [makeupServiceIds]) : { rows: [] };
   if (makeupResult.rows.length !== makeupServiceIds.length) {
@@ -237,6 +285,7 @@ async function createBookingCatalogSnapshot(
   }
 
   const inspirationById = new Map(inspirationRows.map((row) => [row['id'] as string, row]));
+  const moodById = new Map(moodRows.map((row) => [row['id'] as string, row]));
   const makeupById = new Map((makeupResult.rows as Record<string, unknown>[]).map((row) => [row['id'] as string, row]));
   const servicePrice = Number(service['starting_price']);
   const items: StudioBookingItem[] = [{
@@ -260,6 +309,17 @@ async function createBookingCatalogSnapshot(
       imageUrl: row['image_url'] as string, imagePublicId: row['image_public_id'] as string,
       images: [], kind: row['kind'] as StudioBookingItem['kind'], quantity: 1,
       unitPrice, subtotal: unitPrice, durationMinutes: null, estimatedPhotoCount: null,
+    });
+  }
+
+  for (const id of moodIds) {
+    const row = moodById.get(id)!;
+    const unitPrice = row['additional_price'] === null ? 0 : Number(row['additional_price']);
+    items.push({
+      itemType: 'mood', originalId: id, slug: row['slug'] as string, name: row['name'] as string,
+      description: (row['description'] as string | null) ?? null, tagline: null,
+      imageUrl: (row['image_url'] as string | null) ?? null, imagePublicId: null, images: [], kind: null,
+      quantity: 1, unitPrice, subtotal: unitPrice, durationMinutes: null, estimatedPhotoCount: null,
     });
   }
 
@@ -324,7 +384,7 @@ export async function createDirectStudioBooking(
   try {
     await client.query('BEGIN');
     const bookingId = randomUUID();
-    const catalog = await createBookingCatalogSnapshot(client, input.serviceId, input.inspirationIds, input.makeupServiceIds);
+    const catalog = await createBookingCatalogSnapshot(client, input.serviceId, input.inspirationIds, input.moodIds, input.makeupServiceIds);
 
     await lockAvailabilityDate(client, input.bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [input.bookingDate]);
@@ -369,6 +429,7 @@ export async function createDirectStudioBooking(
       calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
+    await syncBookingMoods(client, bookingId, input.moodIds);
     const booking = await loadBooking(client, bookingId, customerId, true);
     if (!booking) throw new Error('Created Studio booking was not found');
     await client.query('COMMIT');
@@ -426,9 +487,13 @@ export async function updateSubmittedStudioBooking(
           .map((row) => row.inspiration_id);
     }
     const currentItems = Array.isArray(current['items']) ? current['items'] as StudioBookingItem[] : [];
+    const moodIds = input.moodIds ?? currentItems.filter((item) => item.itemType === 'mood').map((item) => item.originalId)
+      .concat(currentItems.some((item) => item.itemType === 'mood') ? [] :
+        ((await client.query('SELECT mood_id FROM studio_booking_moods WHERE booking_id = $1 ORDER BY mood_id', [id])).rows as { mood_id: string }[])
+          .map((row) => row.mood_id));
     const makeupServiceIds = input.makeupServiceIds ?? currentItems
       .filter((item) => item.itemType === 'makeup').map((item) => item.originalId);
-    const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, makeupServiceIds);
+    const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, moodIds, makeupServiceIds);
 
     await lockAvailabilityDate(client, bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [bookingDate]);
@@ -459,6 +524,7 @@ export async function updateSubmittedStudioBooking(
 
     const makeup = makeupSchedule(bookingDate, bookedStartTime, catalog.makeupDurationMinutes);
     await syncDraftInspirations(client, id, inspirationIds);
+    await syncBookingMoods(client, id, moodIds);
     await client.query(`UPDATE studio_bookings SET service_id = $2, booking_date = $3::date,
       booked_start_time = $4::time, booked_end_time = $5::time, availability_date_id = NULL,
       availability_slot_id = NULL, preferred_location = $6, number_of_people = $7,
@@ -632,7 +698,7 @@ async function createStudioPaymentAttemptInTransaction(
   await client.query(`INSERT INTO studio_booking_payments (
       id, booking_id, payment_method, payment_reference, amount, payment_status,
       receipt_url, receipt_public_id, submitted_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6 = 'pending_approval' THEN now() ELSE NULL END)`, [
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6::text = 'pending_approval'::text THEN now() ELSE NULL END)`, [
     paymentId, bookingId, method, reference, amount, options.paymentStatus,
     options.receiptUrl ?? null, options.receiptPublicId ?? null,
   ]);
@@ -813,11 +879,16 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
     const selectedInspirationIds = input.inspirationIds ??
       ((await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id])).rows as { inspiration_id: string }[])
         .map((row) => row.inspiration_id);
+    const selectedMoodIds = input.moodIds ??
+      ((await client.query('SELECT mood_id FROM studio_booking_moods WHERE booking_id = $1 ORDER BY mood_id', [id])).rows as { mood_id: string }[])
+        .map((row) => row.mood_id);
     const serviceId = input.serviceId === undefined ? currentServiceId : input.serviceId;
     if (serviceId && selectedInspirationIds.length) {
       await loadActiveServiceInspirations(client, serviceId, selectedInspirationIds);
     }
+    if (serviceId && selectedMoodIds.length) await loadActiveServiceMoods(client, serviceId, selectedMoodIds);
     if (input.inspirationIds !== undefined) await syncDraftInspirations(client, id, input.inspirationIds);
+    if (input.moodIds !== undefined) await syncBookingMoods(client, id, input.moodIds);
     const updated = await loadBooking(client, id, customerId);
     await client.query('COMMIT');
     return updated;
@@ -892,7 +963,9 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
 
     const selectedResult = await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id]);
     const selectedIds = (selectedResult.rows as { inspiration_id: string }[]).map((row) => row.inspiration_id);
-    const catalog = await createBookingCatalogSnapshot(client, serviceId, selectedIds, []);
+    const selectedMoodResult = await client.query('SELECT mood_id FROM studio_booking_moods WHERE booking_id = $1 ORDER BY mood_id', [id]);
+    const selectedMoodIds = (selectedMoodResult.rows as { mood_id: string }[]).map((row) => row.mood_id);
+    const catalog = await createBookingCatalogSnapshot(client, serviceId, selectedIds, selectedMoodIds, []);
     for (const item of catalog.items.filter((entry) => entry.itemType === 'inspiration')) {
       await client.query(`UPDATE studio_booking_inspirations SET makeup_price_snapshot = $3
         WHERE booking_id = $1 AND inspiration_id = $2`, [id, item.originalId, item.kind === 'makeup_look' ? item.unitPrice : null]);

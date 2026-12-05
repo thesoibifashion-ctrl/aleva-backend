@@ -15297,7 +15297,10 @@
                 "specialRequests": "Please use a natural finish",
                 "additionalNotes": "I prefer a quiet environment",
                 "email": "booking-contact@example.com",
-                "phoneNumber": "+2348012345678"
+                "phoneNumber": "+2348012345678",
+                "moodIds": [
+                  "37a98e0a-f60f-4622-a7e1-bf314d3804de"
+                ]
               }
             }
           }
@@ -15756,7 +15759,10 @@
                 "$ref": "#/components/schemas/updateStudioBookingDraftSchema"
               },
               "example": {
-                "serviceId": "550e8400-e29b-41d4-a716-446655440000"
+                "serviceId": "550e8400-e29b-41d4-a716-446655440000",
+                "moodIds": [
+                  "37a98e0a-f60f-4622-a7e1-bf314d3804de"
+                ]
               }
             }
           }
@@ -16048,7 +16054,10 @@
                 "numberOfPeople": 2,
                 "notes": "Please call when you arrive",
                 "email": "booking-contact@example.com",
-                "phoneNumber": "+2348012345678"
+                "phoneNumber": "+2348012345678",
+                "moodIds": [
+                  "37a98e0a-f60f-4622-a7e1-bf314d3804de"
+                ]
               }
             }
           }
@@ -22096,7 +22105,8 @@
               "type": "string",
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
+            },
+            "description": "Actual inspiration catalogue UUIDs. Use moodIds for service moods."
           },
           "preferredLocation": {
             "nullable": true,
@@ -22141,6 +22151,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 50
+          },
+          "moodIds": {
+            "type": "array",
+            "description": "Active mood UUIDs associated with the selected photography service. These are distinct from inspirationIds.",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -23126,6 +23146,12 @@
           "phoneNumber": {
             "type": "string",
             "nullable": true
+          },
+          "moods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudioBookingMood"
+            }
           }
         },
         "required": [
@@ -23147,7 +23173,8 @@
           "makeupSchedule",
           "payment",
           "email",
-          "phoneNumber"
+          "phoneNumber",
+          "moods"
         ]
       },
       "StudioGallerySummary": {
@@ -27810,6 +27837,7 @@
             "enum": [
               "studio_service",
               "inspiration",
+              "mood",
               "makeup"
             ]
           },
@@ -27992,7 +28020,8 @@
               "type": "string",
               "format": "uuid"
             },
-            "default": []
+            "default": [],
+            "description": "Actual inspiration catalogue UUIDs. Use moodIds for service moods."
           },
           "makeupServiceIds": {
             "type": "array",
@@ -28040,6 +28069,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 50
+          },
+          "moodIds": {
+            "type": "array",
+            "description": "Active mood UUIDs associated with the selected photography service. These are distinct from inspirationIds.",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "required": [
@@ -28120,7 +28159,8 @@
             "items": {
               "type": "string",
               "format": "uuid"
-            }
+            },
+            "description": "Actual inspiration catalogue UUIDs. Use moodIds for service moods."
           },
           "makeupServiceIds": {
             "type": "array",
@@ -28172,10 +28212,56 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 50
+          },
+          "moodIds": {
+            "type": "array",
+            "description": "Active mood UUIDs associated with the selected photography service. These are distinct from inspirationIds.",
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "minProperties": 1,
         "description": "At least one field is required. Send either notes or additionalNotes, not both."
+      },
+      "StudioBookingMood": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "nullable": true
+          },
+          "additionalPrice": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "description",
+          "imageUrl",
+          "additionalPrice"
+        ]
       }
     }
   }

@@ -10,8 +10,17 @@ export interface StudioBookingInspiration {
   makeupPriceSnapshot: number | null;
 }
 
+export interface StudioBookingMood {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  imageUrl: string | null;
+  additionalPrice: number | null;
+}
+
 export interface StudioBookingItem {
-  itemType: 'studio_service' | 'inspiration' | 'makeup' | 'additional_photos';
+  itemType: 'studio_service' | 'inspiration' | 'mood' | 'makeup' | 'additional_photos';
   originalId: string;
   slug: string | null;
   name: string;
@@ -68,6 +77,7 @@ export interface StudioBooking {
   specialRequests: string | null;
   additionalNotes: string | null;
   inspirations: StudioBookingInspiration[];
+  moods: StudioBookingMood[];
   createdAt: string;
   updatedAt: string;
 }
@@ -93,6 +103,7 @@ export interface UpdateStudioBookingDraftInput {
   availabilityDateId?: string | null;
   availabilitySlotId?: string | null;
   inspirationIds?: string[];
+  moodIds?: string[];
   preferredLocation?: string | null;
   numberOfPeople?: number | null;
   specialRequests?: string | null;
@@ -104,6 +115,7 @@ export interface UpdateStudioBookingDraftInput {
 export interface CreateDirectStudioBookingInput {
   serviceId: string;
   inspirationIds: string[];
+  moodIds: string[];
   makeupServiceIds: string[];
   bookingDate: string;
   bookedStartTime: string;
@@ -118,6 +130,7 @@ export interface CreateDirectStudioBookingInput {
 export interface UpdateSubmittedStudioBookingInput {
   serviceId?: string;
   inspirationIds?: string[];
+  moodIds?: string[];
   makeupServiceIds?: string[];
   bookingDate?: string;
   bookedStartTime?: string;
