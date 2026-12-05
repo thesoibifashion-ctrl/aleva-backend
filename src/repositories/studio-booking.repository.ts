@@ -698,7 +698,7 @@ async function createStudioPaymentAttemptInTransaction(
   await client.query(`INSERT INTO studio_booking_payments (
       id, booking_id, payment_method, payment_reference, amount, payment_status,
       receipt_url, receipt_public_id, submitted_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6::text = 'pending_approval'::text THEN now() ELSE NULL END)`, [
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $6::varchar(20) = 'pending_approval'::varchar(20) THEN now() ELSE NULL END)`, [
     paymentId, bookingId, method, reference, amount, options.paymentStatus,
     options.receiptUrl ?? null, options.receiptPublicId ?? null,
   ]);
