@@ -1,18 +1,20 @@
 # Refresh token authentication integration
 
-This guide describes the backend contract after migration `027_refresh_tokens.sql` is applied. Frontend work is still required; this change does not modify a frontend application.
+This guide describes the backend contract after migrations `027_refresh_tokens.sql` and `045_refresh_token_rotation_grace.sql` are applied. Frontend work is still required; this change does not modify a frontend application.
 
 ## Backend changes and deployment
 
 - Access JWTs remain Bearer tokens signed with `JWT_SECRET`, with the profile UUID in `sub` and the current role in `role`. The default access lifetime is 15 minutes.
 - Refresh tokens are 48 random bytes encoded as base64url. PostgreSQL stores only a SHA-256 hash, with a family ID, expiry, revocation timestamp, and replacement link. The default lifetime is 30 days and is renewed on rotation.
+- Migration `045_refresh_token_rotation_grace.sql` adds `revoked_reason` and `family_revoked_at`. `revoked_reason='rotation'` identifies eligible rotated tokens; family revocation timestamps prevent grace from applying after logout, password change, replay detection, or admin action. Existing revoked rows without a replacement are migrated conservatively as admin revocations.
 - Email-code and Google sign-in both issue the same session contract. The access token is returned in JSON; refresh token is set as an HttpOnly cookie.
-- `POST /api/auth/refresh` rotates the cookie token in a transaction. A replayed rotated token revokes the entire token family. Logout revokes that family.
+- `POST /api/auth/refresh` rotates the cookie token in a transaction. If concurrent tabs reuse a token revoked by rotation within the configured grace period, the backend issues another access/refresh pair in the same family. Both replacements remain valid. Reuse outside that window revokes the entire family. Logout always revokes the entire family and does not receive grace treatment.
 - Auth endpoints have per-process IP limits. Also configure equivalent limits at the gateway when running multiple API instances.
 
 Deployment steps:
 
 1. Set `JWT_SECRET` to a high-entropy secret and set the token lifetimes described below. There is no refresh JWT secret because refresh tokens are opaque random values.
+   `REFRESH_TOKEN_ROTATION_GRACE_PERIOD_SECONDS` controls how long a rotation-revoked token may be retried (default `30`; set `0` to disable grace).
 2. Run `npm run db:migrate` before deploying the new application version.
 3. Configure `FRONTEND_URL`, `ADMIN_URL`, and `LIVE_URL` to exact browser origins. The existing CORS middleware allows these origins and credentials.
 4. For same-site deployments, `REFRESH_COOKIE_SAME_SITE=lax` is appropriate. For a frontend and API on different sites, set `REFRESH_COOKIE_SAME_SITE=none` and serve the API over HTTPS; browsers require `Secure` for `SameSite=None`.
@@ -69,11 +71,11 @@ Google OAuth (`GET /api/auth/google` and `GET /api/auth/google/callback`) issues
 
 ### Refresh
 
-`POST /api/auth/refresh` takes no JSON body. Send the `refresh_token` cookie. Success returns the same session JSON shape as sign-in and replaces the cookie with a newly rotated token.
+`POST /api/auth/refresh` takes no JSON body. Send the `refresh_token` cookie. Success returns the same session JSON shape as sign-in and sets a new refresh cookie. During the grace period, the old token may produce an additional sibling replacement; neither replacement invalidates the other, so the browser may retain either one.
 
 ### Logout
 
-`POST /api/auth/logout` takes no JSON body. Send the cookie. The endpoint revokes the refresh token family, clears the cookie using the same path and cookie attributes, and returns `200 { "success": true, "message": "Signed out", "data": {} }`. Logout is idempotent if the cookie is missing.
+`POST /api/auth/logout` takes no JSON body. Send the cookie. The endpoint revokes every refresh token in the family, including grace-period replacements, clears the cookie using the same path and cookie attributes, and returns `200 { "success": true, "message": "Signed out", "data": {} }`. Logout is idempotent if the cookie is missing. Grace is only for tokens whose revocation reason is rotation; logout, password change, replay detection, and admin revocation cannot be bypassed by retrying during the grace period.
 
 ## Frontend integration
 
@@ -158,7 +160,7 @@ The email-code request is a separate `POST /api/auth/request-code` with `{ email
 - On page reload, the in-memory access token is gone. Call `POST /api/auth/refresh` with credentials during app startup; on success, store the returned access token and user in memory. On failure, show the signed-out state.
 - A `401` from a protected request means its access token is missing, invalid, or expired. Attempt refresh once, then retry that request once. If refresh returns `401` (missing, invalid, expired, revoked, or replayed cookie), clear local auth state and require sign-in. The backend returns the standard error envelope with a clear message.
 - `403` means the account is disabled or the user's role is insufficient; do not loop through refresh for it. `429` means the auth endpoint limit was reached; show a retry-later message.
-- If concurrent requests fail with `401`, all must await the same `refreshInFlight` promise. Do not start multiple refresh requests: refresh tokens rotate, so a second use of the old cookie is treated as reuse and revokes the token family.
+- If concurrent requests need refresh, coalescing them behind one `refreshInFlight` promise is still recommended. The backend also tolerates a second tab or page reload reusing the old cookie within the configured grace period, while keeping both replacement cookies valid.
 - Use `user.role` to show or hide customer/admin UI. This is only a presentation aid. Protected API operations must continue to rely on backend `requireAuth` and role middleware.
 
 ### Cross-origin details

@@ -14,7 +14,11 @@ const gallerySummarySelect = `SELECT g.id, g.booking_id, g.title, g.status, g.se
   p.phone AS customer_phone, s.id AS service_id, s.name AS service_name, s.slug AS service_slug,
   b.booked_start_time, b.booked_end_time,
   (SELECT COUNT(*)::int FROM studio_gallery_photos op WHERE op.gallery_id = g.id) AS original_photo_count,
-  (SELECT COUNT(*)::int FROM studio_gallery_edits ep WHERE ep.gallery_id = g.id) AS edited_photo_count
+  (SELECT COUNT(*)::int FROM studio_gallery_edits ep WHERE ep.gallery_id = g.id) AS edited_photo_count,
+  (SELECT op.image_url FROM studio_gallery_photos op WHERE op.gallery_id = g.id
+    ORDER BY op.sort_order, op.created_at, op.id LIMIT 1) AS original_preview_image_url,
+  (SELECT ep.image_url FROM studio_gallery_edits ep WHERE ep.gallery_id = g.id
+    ORDER BY ep.created_at, ep.id LIMIT 1) AS edited_preview_image_url
   FROM studio_booking_galleries g
   JOIN studio_bookings b ON b.id = g.booking_id AND b.submitted_at IS NOT NULL
   JOIN profiles p ON p.id = b.customer_id
@@ -30,6 +34,9 @@ function summary(row: Record<string, unknown>): StudioBookingGallerySummary {
     service: row['service_id'] ? { id: row['service_id'] as string, name: row['service_name'] as string } : null,
     bookingDate: dateString(row['booking_date']), createdAt: timestamp(row['created_at']), updatedAt: timestamp(row['updated_at']),
     originalPhotoCount: Number(row['original_photo_count']), editedPhotoCount: Number(row['edited_photo_count']),
+    isEdited: Number(row['edited_photo_count']) > 0,
+    originalPreview: row['original_preview_image_url'] ? { imageUrl: row['original_preview_image_url'] as string } : null,
+    editedPreview: row['edited_preview_image_url'] ? { imageUrl: row['edited_preview_image_url'] as string } : null,
   };
 }
 function photo(row: Record<string, unknown>): StudioGalleryPhoto {

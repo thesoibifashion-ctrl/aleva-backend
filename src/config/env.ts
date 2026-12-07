@@ -15,6 +15,10 @@ if (googleCalendarTokenEncryptionKey && (!/^[A-Za-z0-9+/]{43}=$/.test(googleCale
   || Buffer.from(googleCalendarTokenEncryptionKey, 'base64').length !== 32)) {
   throw new Error('GOOGLE_CALENDAR_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
 }
+const refreshTokenRotationGracePeriodSeconds = Number(process.env['REFRESH_TOKEN_ROTATION_GRACE_PERIOD_SECONDS'] ?? '30');
+if (!Number.isInteger(refreshTokenRotationGracePeriodSeconds) || refreshTokenRotationGracePeriodSeconds < 0) {
+  throw new Error('REFRESH_TOKEN_ROTATION_GRACE_PERIOD_SECONDS must be a non-negative integer');
+}
 
 export const env = {
   port: parseInt(process.env['PORT'] ?? '5000', 10),
@@ -27,6 +31,7 @@ export const env = {
   jwtSecret: requireEnv('JWT_SECRET'),
   jwtExpiresIn: process.env['JWT_EXPIRES_IN'] ?? '15m',
   refreshTokenExpiresIn: process.env['REFRESH_TOKEN_EXPIRES_IN'] ?? '30d',
+  refreshTokenRotationGracePeriodSeconds,
   refreshCookieSameSite: (process.env['REFRESH_COOKIE_SAME_SITE'] ?? 'lax') as 'strict' | 'lax' | 'none',
 
   googleClientId: requireEnv('GOOGLE_CLIENT_ID'),

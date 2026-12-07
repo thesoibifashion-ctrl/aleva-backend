@@ -32,6 +32,9 @@ export interface StudioBookingGallerySummary {
   updatedAt: string;
   originalPhotoCount: number;
   editedPhotoCount: number;
+  isEdited: boolean;
+  originalPreview: { imageUrl: string } | null;
+  editedPreview: { imageUrl: string } | null;
 }
 export interface StudioBookingGallery extends StudioBookingGallerySummary {
   customer: { id: string; fullName: string; email: string; phone: string | null };
