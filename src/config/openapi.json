@@ -262,11 +262,6 @@
             }
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -369,11 +364,6 @@
             }
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -390,87 +380,13 @@
         }
       }
     },
-    "/api/auth/refresh": {
-      "post": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Refresh the session using the refresh cookie",
-        "description": "Refresh the session using the HttpOnly refresh_token cookie set at sign-in.",
-        "operationId": "auth_post_refresh",
-        "responses": {
-          "200": {
-            "description": "Successful response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/SuccessResponse"
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "data": {
-                          "$ref": "#/components/schemas/AuthSession"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Refresh token cookie is missing, expired, or invalid.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "The endpoint rate limit was exceeded.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An unexpected server error occurred.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "An unexpected server error occurred.",
-                  "error": {}
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ]
-      }
-    },
     "/api/auth/logout": {
       "post": {
         "tags": [
           "Authentication"
         ],
-        "summary": "Revoke the refresh session",
-        "description": "Clears and revokes the refresh session when the HttpOnly refresh_token cookie is present; the endpoint is also safe to call without a cookie.",
+        "summary": "Sign out from the client",
+        "description": "Returns a signed-out response. The backend does not revoke stateless access tokens; the client must discard its token.",
         "operationId": "auth_post_logout",
         "responses": {
           "200": {
@@ -495,21 +411,6 @@
               }
             }
           },
-          "401": {
-            "description": "A valid Bearer JWT is required.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "success": false,
-                  "message": "A valid Bearer JWT is required.",
-                  "error": {}
-                }
-              }
-            }
-          },
           "429": {
             "description": "The endpoint rate limit was exceeded.",
             "content": {
@@ -535,13 +436,7 @@
               }
             }
           }
-        },
-        "security": [
-          {},
-          {
-            "cookieAuth": []
-          }
-        ]
+        }
       }
     },
     "/api/auth/google": {
@@ -704,11 +599,6 @@
             }
           }
         },
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
         "parameters": [
           {
             "name": "code",
@@ -19590,12 +19480,6 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Use an access token issued by Aleva authentication."
-      },
-      "cookieAuth": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "refresh_token",
-        "description": "HttpOnly refresh token cookie issued by the authentication endpoints."
       }
     },
     "schemas": {
@@ -26585,7 +26469,9 @@
             ]
           },
           "expiresIn": {
-            "type": "string"
+            "type": "string",
+            "description": "Access-token lifetime. Aleva authentication tokens expire after seven days.",
+            "example": "7d"
           },
           "user": {
             "$ref": "#/components/schemas/AuthUser"

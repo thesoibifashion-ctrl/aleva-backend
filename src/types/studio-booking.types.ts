@@ -20,7 +20,7 @@ export interface StudioBookingMood {
 }
 
 export interface StudioBookingItem {
-  itemType: 'studio_service' | 'inspiration' | 'mood' | 'makeup' | 'additional_photos';
+  itemType: 'studio_service' | 'pricing_package' | 'pricing_addon' | 'inspiration' | 'mood' | 'makeup' | 'additional_photos';
   originalId: string;
   slug: string | null;
   name: string;
@@ -35,6 +35,12 @@ export interface StudioBookingItem {
   subtotal: number;
   durationMinutes: number | null;
   estimatedPhotoCount: number | null;
+  pricingOptionId?: string | null;
+  pricingOptionName?: string | null;
+  pricingPackageId?: string | null;
+  outfitCount?: number | null;
+  includedSoftCopyCount?: number | null;
+  inclusions?: Array<{ name: string; description: string | null; sortOrder: number }>;
 }
 
 export interface StudioBookingPayment {
@@ -78,6 +84,9 @@ export interface StudioBooking {
   additionalNotes: string | null;
   inspirations: StudioBookingInspiration[];
   moods: StudioBookingMood[];
+  pricingOptionId: string | null;
+  pricingPackageId: string | null;
+  pricingAddonIds: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -104,6 +113,9 @@ export interface UpdateStudioBookingDraftInput {
   availabilitySlotId?: string | null;
   inspirationIds?: string[];
   moodIds?: string[];
+  pricingOptionId?: string | null;
+  pricingPackageId?: string | null;
+  pricingAddonIds?: string[];
   preferredLocation?: string | null;
   numberOfPeople?: number | null;
   specialRequests?: string | null;
@@ -117,6 +129,9 @@ export interface CreateDirectStudioBookingInput {
   inspirationIds: string[];
   moodIds: string[];
   makeupServiceIds: string[];
+  pricingOptionId?: string;
+  pricingPackageId?: string;
+  pricingAddonIds?: string[];
   bookingDate: string;
   bookedStartTime: string;
   preferredLocation: string;
@@ -132,6 +147,9 @@ export interface UpdateSubmittedStudioBookingInput {
   inspirationIds?: string[];
   moodIds?: string[];
   makeupServiceIds?: string[];
+  pricingOptionId?: string | null;
+  pricingPackageId?: string | null;
+  pricingAddonIds?: string[];
   bookingDate?: string;
   bookedStartTime?: string;
   preferredLocation?: string;

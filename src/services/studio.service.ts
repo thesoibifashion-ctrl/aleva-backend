@@ -7,6 +7,7 @@ import type {
   CreateStudioInspirationInput, CreateStudioMoodInput, CreateStudioServiceInput,
   UpdateStudioInspirationInput, UpdateStudioMoodInput, UpdateStudioServiceInput,
 } from '../types/studio.types.js';
+import { listPricingAddons, listStudioPricingOptions } from '../repositories/studio-pricing.repository.js';
 
 function databaseConflict(error: unknown): never {
   const code = (error as { code?: string } | null)?.code;
@@ -15,12 +16,24 @@ function databaseConflict(error: unknown): never {
   if (code === '23514') throw AppError.badRequest('The selected inspiration kind does not support this price');
   throw error;
 }
-export const getPublicStudioServices = () => listServices(true);
-export const getManagedStudioServices = () => listServices();
+export async function getPublicStudioServices() {
+  return Promise.all((await listServices(true)).map(async (service) => ({ ...service,
+    pricingOptions: await listStudioPricingOptions(service.id, true), pricingAddons: await listPricingAddons(service.id, true) })));
+}
+export async function getManagedStudioServices() {
+  return Promise.all((await listServices()).map(async (service) => ({ ...service,
+    pricingOptions: await listStudioPricingOptions(service.id, false), pricingAddons: await listPricingAddons(service.id, false) })));
+}
+export async function getManagedStudioService(id: string) {
+  const service = await findServiceById(id);
+  if (!service) throw AppError.notFound('Studio service not found');
+  return { ...service, pricingOptions: await listStudioPricingOptions(service.id, false),
+    pricingAddons: await listPricingAddons(service.id, false) };
+}
 export async function getPublicStudioService(slug: string) {
   const result = await findServiceBySlug(slug, true);
   if (!result) throw AppError.notFound('Studio service not found');
-  return result;
+  return { ...result, pricingOptions: await listStudioPricingOptions(result.id, true), pricingAddons: await listPricingAddons(result.id, true) };
 }
 export async function getStudioServiceInspirations(slug: string) {
   await getPublicStudioService(slug);

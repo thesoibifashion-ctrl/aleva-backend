@@ -102,7 +102,6 @@ All variables below are required by the current runtime configuration unless a d
 | `STUDIO_TIME_ZONE` | No (defaults to `Africa/Lagos`) | IANA timezone used to decide whether Studio dates and same-day slots are still in the future. |
 | `DATABASE_URL` | Yes | PostgreSQL connection string. |
 | `JWT_SECRET` | Yes | Application JWT configuration value. |
-| `JWT_EXPIRES_IN` | No (defaults to `7d`) | Application JWT expiry configuration. |
 | `GOOGLE_CLIENT_ID` | Yes | OAuth 2.0 web-client ID from Google Cloud. |
 | `GOOGLE_CLIENT_SECRET` | Yes | OAuth 2.0 web-client secret from Google Cloud. Keep secret. |
 | `GOOGLE_OAUTH_REDIRECT_URI` | Yes | Exact Google callback URL, for example `http://localhost:5001/api/auth/google/callback`. |
@@ -122,7 +121,6 @@ NODE_ENV=development
 STUDIO_TIME_ZONE=Africa/Lagos
 DATABASE_URL=postgresql://...
 JWT_SECRET=...
-JWT_EXPIRES_IN=7d
 GOOGLE_CLIENT_ID=...
 GOOGLE_CLIENT_SECRET=...
 GOOGLE_OAUTH_REDIRECT_URI=http://localhost:5001/api/auth/google/callback
@@ -155,11 +153,11 @@ Roles are:
 | `admin` | Customer access plus all `/api/admin/*` endpoints. |
 | `super_admin` | Same administrative endpoint access as `admin`. |
 
-Call `POST /api/auth/request-code` with `{ "email": "customer@example.com" }`, then submit the received code to `POST /api/auth/verify-code` with `{ "email": "customer@example.com", "code": "123456" }`. Verification returns the standard Bearer JWT session response. A profile is created with the `customer` role only after successful verification; existing profiles, including legacy password-based accounts, are matched by email. Requests are limited to one code per email every 60 seconds. `GET /api/auth/me` returns the authenticated profile. Provision the first administrator directly in PostgreSQL through an approved operational process.
+Call `POST /api/auth/request-code` with `{ "email": "customer@example.com" }`, then submit the received code to `POST /api/auth/verify-code` with `{ "email": "customer@example.com", "code": "123456" }`. Verification returns a seven-day Bearer access token and user profile; no refresh token or refresh cookie is issued. A profile is created with the `customer` role only after successful verification; existing profiles are matched by email, and an existing admin role is preserved. Requests are limited to one code per email every 60 seconds. `GET /api/auth/me` returns the authenticated profile. Provision the first administrator directly in PostgreSQL through an approved operational process.
 
 ### Google OAuth setup
 
-Google Sign-In is an additional authentication method. Start the browser flow at `GET /api/auth/google`. Google redirects to `GET /api/auth/google/callback`, which returns the same JWT session response as `POST /api/auth/verify-code`. The frontend must retain that Bearer token. There is no server-side application session to revoke: logout means the client discards its JWT.
+Google Sign-In is an additional authentication method. Start the browser flow at `GET /api/auth/google`. Google redirects to `GET /api/auth/google/callback`, which returns the same seven-day JWT session response as `POST /api/auth/verify-code`. The frontend must retain that Bearer token. There is no server-side application session to revoke: logout means the client discards its JWT. The Google OAuth state cookie is only for securing the OAuth callback and is unrelated to application authentication.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), create or select a project, configure the OAuth consent screen, then create an **OAuth 2.0 Client ID** for a **Web application**.
 2. Copy its client ID and client secret to `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; never commit either value.

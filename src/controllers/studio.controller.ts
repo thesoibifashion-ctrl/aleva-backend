@@ -8,7 +8,7 @@ import {
 } from '../validators/studio.validator.js';
 import {
   createManagedStudioInspiration, createManagedStudioMood, createManagedStudioService,
-  getManagedStudioInspirations, getManagedStudioMoods, getManagedStudioServices,
+  getManagedStudioInspirations, getManagedStudioMoods, getManagedStudioService, getManagedStudioServices,
   getPublicStudioMoods, getPublicStudioService, getPublicStudioServices,
   getStudioServiceInspirations, updateManagedStudioInspiration, updateManagedStudioMood,
   updateManagedStudioService,
@@ -32,6 +32,9 @@ export async function listStudioMoods(_req: Request, res: Response, next: NextFu
 }
 export async function listAdminStudioServices(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Studio services retrieved', await getManagedStudioServices()); } catch (e) { next(e); }
+}
+export async function getAdminStudioService(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try { sendSuccess(res, 'Studio service retrieved', await getManagedStudioService(req.params['id'] as string)); } catch (e) { next(e); }
 }
 export async function createAdminStudioService(req: Request, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Studio service created', await createManagedStudioService(parsed(createStudioServiceSchema.safeParse(req.body))), HttpStatus.CREATED); } catch (e) { next(e); }

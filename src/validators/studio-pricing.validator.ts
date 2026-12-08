@@ -1,0 +1,11 @@
+import { z } from 'zod';
+const nullableSlug = z.string().trim().min(1).max(255).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).nullable().optional();
+const inclusion = z.object({ id: z.string().uuid().optional(), name: z.string().trim().min(1).max(255), description: z.string().trim().nullable().optional(), sortOrder: z.number().int().min(0).optional() });
+const inclusions = z.array(inclusion).superRefine((items,ctx)=>{const ids=items.flatMap(v=>v.id?[v.id]:[]);if(new Set(ids).size!==ids.length)ctx.addIssue({code:'custom',message:'Inclusion IDs must be unique'});});
+export const createPricingOptionSchema = z.object({ name:z.string().trim().min(1).max(255), slug:nullableSlug, description:z.string().trim().nullable().optional(), isActive:z.boolean().optional(), sortOrder:z.number().int().min(0).optional() });
+export const updatePricingOptionSchema = createPricingOptionSchema.partial().refine(v=>Object.keys(v).length>0);
+export const createPricingPackageSchema = z.object({ name:z.string().trim().min(1).max(255), slug:nullableSlug, description:z.string().trim().nullable().optional(), outfitCount:z.number().int().min(0).nullable().optional(), price:z.number().finite().min(0), includedSoftCopyCount:z.number().int().min(0).optional(), inclusions, isActive:z.boolean().optional(), sortOrder:z.number().int().min(0).optional() });
+export const updatePricingPackageSchema = createPricingPackageSchema.partial().refine(v=>Object.keys(v).length>0);
+const pricingAddonShape = z.object({ name:z.string().trim().min(1).max(255), description:z.string().trim().nullable().optional(), price:z.number().finite().min(0), pricingOptionId:z.string().uuid().nullable().optional(), packageId:z.string().uuid().nullable().optional(), isActive:z.boolean().optional(), sortOrder:z.number().int().min(0).optional() });
+export const createPricingAddonSchema = pricingAddonShape.refine(v=>!v.packageId || !!v.pricingOptionId,'A package-scoped add-on must include its pricingOptionId');
+export const updatePricingAddonSchema = pricingAddonShape.partial().refine(v=>Object.keys(v).length>0).refine(v=>!v.packageId || !!v.pricingOptionId,'A package-scoped add-on must include its pricingOptionId');

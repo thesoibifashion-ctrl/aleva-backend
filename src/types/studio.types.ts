@@ -13,6 +13,8 @@ export interface StudioService {
   metadata: Record<string, unknown>;
   moods: StudioServiceMood[];
   inspirations: StudioServiceInspiration[];
+  pricingOptions?: import('./studio-pricing.types.js').StudioPricingOption[];
+  pricingAddons?: import('./studio-pricing.types.js').StudioPricingAddon[];
   isActive: boolean;
   sortOrder: number;
   createdAt: string;

@@ -7,7 +7,6 @@ import {
   requestCode,
   verifyCode,
   patchMe,
-  refresh,
   logout,
 } from '../controllers/auth.controller.js';
 import { authRateLimit } from '../middleware/auth-rate-limit.js';
@@ -16,7 +15,6 @@ const router = Router();
 
 router.post('/request-code', authRateLimit(5, 15 * 60 * 1000), requestCode);
 router.post('/verify-code', authRateLimit(10), verifyCode);
-router.post('/refresh', authRateLimit(30), refresh);
 router.post('/logout', authRateLimit(30), logout);
 router.get('/google', authRateLimit(10), beginGoogleOAuth);
 router.get('/google/callback', authRateLimit(10), completeGoogleOAuth);

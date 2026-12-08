@@ -3,10 +3,13 @@ import { getStudioService, listServiceInspirations, listStudioMoods, listStudioS
 import { listPublicStudioAvailability } from '../controllers/studio-availability.controller.js';
 import bookingRoutes from './studio-booking.routes.js';
 import customerGalleryRoutes from './studio-customer-gallery.routes.js';
+import { getPublicOption, getPublicPackage } from '../controllers/studio-pricing.controller.js';
 const router = Router();
 router.get('/services', listStudioServices);
 router.get('/services/:slug/inspirations', listServiceInspirations);
 router.get('/services/:slug', getStudioService);
+router.get('/services/:slug/pricing-options/:identifier', getPublicOption);
+router.get('/services/:slug/pricing-options/:optionIdentifier/packages/:identifier', getPublicPackage);
 router.get('/moods', listStudioMoods);
 router.get('/availability', listPublicStudioAvailability);
 router.use('/bookings', bookingRoutes);

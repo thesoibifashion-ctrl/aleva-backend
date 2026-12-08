@@ -1,0 +1,23 @@
+import type { NextFunction, Request, Response } from 'express';
+import { HttpStatus } from '../types/api.types.js';
+import { AppError } from '../utils/AppError.js';
+import { sendSuccess } from '../utils/response.js';
+import * as service from '../services/studio-pricing.service.js';
+import { createPricingAddonSchema, createPricingOptionSchema, createPricingPackageSchema, updatePricingAddonSchema, updatePricingOptionSchema, updatePricingPackageSchema } from '../validators/studio-pricing.validator.js';
+function parse<T>(r:{success:boolean;data?:T;error?:{issues:Array<{message:string}>}}):T{if(!r.success)throw AppError.badRequest(r.error?.issues[0]?.message??'Invalid pricing request');return r.data as T;}
+const run=(fn:(req:Request,res:Response)=>Promise<void>)=>(req:Request,res:Response,next:NextFunction)=>{fn(req,res).catch(next);};
+export const listAdminOptions=run(async(req,res)=>sendSuccess(res,'Photography pricing options retrieved',await service.listAdminPricingOptions(req.params['serviceId'] as string)));
+export const createAdminOption=run(async(req,res)=>sendSuccess(res,'Photography pricing option created',await service.createAdminPricingOption(req.params['serviceId'] as string,parse(createPricingOptionSchema.safeParse(req.body))),HttpStatus.CREATED));
+export const getAdminOption=run(async(req,res)=>sendSuccess(res,'Photography pricing option retrieved',await service.getAdminPricingOption(req.params['id'] as string)));
+export const updateAdminOption=run(async(req,res)=>sendSuccess(res,'Photography pricing option updated',await service.updateAdminPricingOption(req.params['id'] as string,parse(updatePricingOptionSchema.safeParse(req.body)))));
+export const deleteAdminOption=run(async(req,res)=>{await service.deleteAdminPricingOption(req.params['id'] as string);sendSuccess(res,'Photography pricing option deleted');});
+export const createAdminPackage=run(async(req,res)=>sendSuccess(res,'Photography package created',await service.createAdminPricingPackage(req.params['optionId'] as string,parse(createPricingPackageSchema.safeParse(req.body))),HttpStatus.CREATED));
+export const getAdminPackage=run(async(req,res)=>sendSuccess(res,'Photography package retrieved',await service.getAdminPricingPackage(req.params['id'] as string)));
+export const updateAdminPackage=run(async(req,res)=>sendSuccess(res,'Photography package updated',await service.updateAdminPricingPackage(req.params['id'] as string,parse(updatePricingPackageSchema.safeParse(req.body)))));
+export const deleteAdminPackage=run(async(req,res)=>{await service.deleteAdminPricingPackage(req.params['id'] as string);sendSuccess(res,'Photography package deleted');});
+export const listAdminAddons=run(async(req,res)=>sendSuccess(res,'Photography add-ons retrieved',await service.listAdminPricingAddons(req.params['serviceId'] as string)));
+export const createAdminAddon=run(async(req,res)=>sendSuccess(res,'Photography add-on created',await service.createAdminPricingAddon(req.params['serviceId'] as string,parse(createPricingAddonSchema.safeParse(req.body))),HttpStatus.CREATED));
+export const updateAdminAddon=run(async(req,res)=>sendSuccess(res,'Photography add-on updated',await service.updateAdminPricingAddon(req.params['id'] as string,parse(updatePricingAddonSchema.safeParse(req.body)))));
+export const deleteAdminAddon=run(async(req,res)=>{await service.deleteAdminPricingAddon(req.params['id'] as string);sendSuccess(res,'Photography add-on deleted');});
+export const getPublicOption=run(async(req,res)=>sendSuccess(res,'Photography pricing option retrieved',await service.getPublicPricingOption(req.params['slug'] as string,req.params['identifier'] as string)));
+export const getPublicPackage=run(async(req,res)=>sendSuccess(res,'Photography package retrieved',await service.getPublicPricingPackage(req.params['slug'] as string,req.params['optionIdentifier'] as string,req.params['identifier'] as string)));

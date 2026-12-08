@@ -18,6 +18,7 @@ const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
   b.number_of_people, b.special_requests, b.additional_notes, b.items, b.booking_total,
+  b.pricing_option_id, b.pricing_package_id, b.pricing_addon_ids,
   b.shoot_cost_snapshot, b.initial_deposit_required, b.included_photo_allowance_snapshot,
   b.additional_photo_count, b.additional_photo_rate_snapshot, b.additional_photo_charges,
   b.email AS booking_email, b.phone_number AS booking_phone_number,
@@ -193,6 +194,9 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
       imageUrl: (mood['imageUrl'] as string | null) ?? null,
       additionalPrice: nullableNumber(mood['additionalPrice']),
     })),
+    pricingOptionId: (row['pricing_option_id'] as string | null) ?? null,
+    pricingPackageId: (row['pricing_package_id'] as string | null) ?? null,
+    pricingAddonIds: Array.isArray(row['pricing_addon_ids']) ? row['pricing_addon_ids'] as string[] : [],
     createdAt: new Date(row['created_at'] as string | Date).toISOString(),
     updatedAt: new Date(row['updated_at'] as string | Date).toISOString(),
   };
@@ -268,13 +272,35 @@ async function createBookingCatalogSnapshot(
   inspirationIds: string[],
   moodIds: string[],
   makeupServiceIds: string[],
+  pricingOptionId?: string | null,
+  pricingPackageId?: string | null,
+  pricingAddonIds: string[] = [],
 ): Promise<BookingCatalogSnapshot> {
   const serviceResult = await client.query(`SELECT id, name, slug, description, tagline, starting_price, duration_minutes,
       estimated_photo_count, included_photo_count, cover_image_url, cover_image_public_id
     FROM studio_services WHERE id = $1 AND is_active = true FOR SHARE`, [serviceId]);
   const service = serviceResult.rows[0] as Record<string, unknown> | undefined;
   if (!service) throw AppError.conflict('The selected Studio service is no longer active');
-  if (service['starting_price'] === null) throw AppError.conflict('The selected Studio service does not have a configured base price');
+  const optionCountResult = await client.query('SELECT COUNT(*)::int AS count FROM studio_pricing_options WHERE service_id=$1', [serviceId]);
+  const hasPricingOptions = Number((optionCountResult.rows[0] as { count: number }).count) > 0;
+  let option: Record<string, unknown> | undefined;
+  let packageRow: Record<string, unknown> | undefined;
+  let packageInclusions: Array<Record<string, unknown>> = [];
+  if (pricingOptionId || pricingPackageId || hasPricingOptions) {
+    if (!pricingOptionId || !pricingPackageId) throw AppError.badRequest('Select an active pricing option and package for this Studio service');
+    const optionResult = await client.query(`SELECT id, service_id, name, description FROM studio_pricing_options
+      WHERE id=$1 AND service_id=$2 AND is_active=true FOR SHARE`, [pricingOptionId, serviceId]);
+    option = optionResult.rows[0] as Record<string, unknown> | undefined;
+    if (!option) throw AppError.badRequest('The selected pricing option is inactive or does not belong to this Studio service');
+    const packageResult = await client.query(`SELECT id, pricing_option_id, name, description, outfit_count, price, included_soft_copy_count
+      FROM studio_pricing_packages WHERE id=$1 AND pricing_option_id=$2 AND is_active=true FOR SHARE`, [pricingPackageId, pricingOptionId]);
+    packageRow = packageResult.rows[0] as Record<string, unknown> | undefined;
+    if (!packageRow) throw AppError.badRequest('The selected package is inactive or does not belong to this pricing option');
+    const inclusionsResult = await client.query(`SELECT name, description, sort_order FROM studio_pricing_package_inclusions WHERE package_id=$1 ORDER BY sort_order,id`, [pricingPackageId]);
+    packageInclusions = inclusionsResult.rows as Record<string, unknown>[];
+  } else if (service['starting_price'] === null) {
+    throw AppError.conflict('The selected Studio service does not have a configured base price');
+  }
 
   const inspirationRows = await loadActiveServiceInspirations(client, serviceId, inspirationIds);
   const moodRows = await loadActiveServiceMoods(client, serviceId, moodIds);
@@ -287,7 +313,7 @@ async function createBookingCatalogSnapshot(
   const inspirationById = new Map(inspirationRows.map((row) => [row['id'] as string, row]));
   const moodById = new Map(moodRows.map((row) => [row['id'] as string, row]));
   const makeupById = new Map((makeupResult.rows as Record<string, unknown>[]).map((row) => [row['id'] as string, row]));
-  const servicePrice = Number(service['starting_price']);
+  const servicePrice = packageRow ? 0 : Number(service['starting_price']);
   const items: StudioBookingItem[] = [{
     itemType: 'studio_service', originalId: service['id'] as string, slug: service['slug'] as string,
     name: service['name'] as string, description: (service['description'] as string | null) ?? null,
@@ -298,6 +324,35 @@ async function createBookingCatalogSnapshot(
     durationMinutes: Number(service['duration_minutes'] ?? 60),
     estimatedPhotoCount: nullableNumber(service['estimated_photo_count']),
   }];
+
+  if (packageRow && option) {
+    const packagePrice = Number(packageRow['price']);
+    const outfitCount = packageRow['outfit_count'] === null ? null : Number(packageRow['outfit_count']);
+    const softCopies = Number(packageRow['included_soft_copy_count']);
+    items.push({ itemType: 'pricing_package', originalId: packageRow['id'] as string,
+      slug: null, name: packageRow['name'] as string, description: (packageRow['description'] as string | null) ?? null,
+      tagline: null, imageUrl: null, imagePublicId: null, images: [], kind: null,
+      quantity: outfitCount ?? 1, unitPrice: packagePrice, subtotal: packagePrice,
+      durationMinutes: null, estimatedPhotoCount: null, pricingOptionId: option['id'] as string,
+      pricingOptionName: option['name'] as string, pricingPackageId: packageRow['id'] as string,
+      outfitCount, includedSoftCopyCount: softCopies,
+      inclusions: packageInclusions.map((entry) => ({ name: entry['name'] as string,
+        description: (entry['description'] as string | null) ?? null, sortOrder: Number(entry['sort_order']) })) });
+  }
+
+  const uniqueAddonIds = [...new Set(pricingAddonIds)];
+  const addonResult = uniqueAddonIds.length ? await client.query(`SELECT id,name,description,price FROM studio_pricing_addons
+    WHERE id=ANY($1::uuid[]) AND service_id=$2 AND is_active=true
+      AND (pricing_option_id IS NULL OR pricing_option_id=$3)
+      AND (package_id IS NULL OR package_id=$4) ORDER BY id FOR SHARE`,
+    [uniqueAddonIds, serviceId, pricingOptionId ?? null, pricingPackageId ?? null]) : { rows: [] };
+  if (addonResult.rows.length !== uniqueAddonIds.length) throw AppError.badRequest('One or more selected pricing add-ons are inactive or not applicable to the selected package');
+  for (const row of addonResult.rows as Record<string, unknown>[]) {
+    const unitPrice = Number(row['price']);
+    items.push({ itemType:'pricing_addon', originalId:row['id'] as string, slug:null, name:row['name'] as string,
+      description:(row['description'] as string|null)??null,tagline:null,imageUrl:null,imagePublicId:null,images:[],kind:null,
+      quantity:1,unitPrice,subtotal:unitPrice,durationMinutes:null,estimatedPhotoCount:null });
+  }
 
   for (const id of inspirationIds) {
     const row = inspirationById.get(id)!;
@@ -345,7 +400,7 @@ async function createBookingCatalogSnapshot(
   return {
     items,
     total: Math.round((items.reduce((sum, item) => sum + item.subtotal, 0) + Number.EPSILON) * 100) / 100,
-    includedPhotoAllowance: Number(service['included_photo_count'] ?? 0),
+    includedPhotoAllowance: packageRow ? Number(packageRow['included_soft_copy_count']) : Number(service['included_photo_count'] ?? 0),
     serviceDurationMinutes: Number(service['duration_minutes'] ?? 60),
     makeupDurationMinutes,
   };
@@ -384,7 +439,8 @@ export async function createDirectStudioBooking(
   try {
     await client.query('BEGIN');
     const bookingId = randomUUID();
-    const catalog = await createBookingCatalogSnapshot(client, input.serviceId, input.inspirationIds, input.moodIds, input.makeupServiceIds);
+    const catalog = await createBookingCatalogSnapshot(client, input.serviceId, input.inspirationIds, input.moodIds, input.makeupServiceIds,
+      input.pricingOptionId, input.pricingPackageId, input.pricingAddonIds ?? []);
 
     await lockAvailabilityDate(client, input.bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [input.bookingDate]);
@@ -418,14 +474,16 @@ export async function createDirectStudioBooking(
         id, customer_id, status, service_id, booking_date, booked_start_time, booked_end_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, submitted_at,
         items, booking_total, makeup_start_date, makeup_start_time, makeup_end_date, makeup_end_time,
+        pricing_option_id, pricing_package_id, pricing_addon_ids,
         shoot_cost_snapshot, initial_deposit_required, included_photo_allowance_snapshot,
         additional_photo_rate_snapshot
       ) VALUES ($1, $2, 'pending_review', $3, $4::date, $5::time, $6::time, $7, $8, $9, $10, $11, $12,
-        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time, $14, $19, $20, $21)`, [
+        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time, $19, $20, $21::jsonb, $14, $22, $23, $24)`, [
       bookingId, customerId, input.serviceId, input.bookingDate, input.bookedStartTime, endTime,
       input.preferredLocation, input.numberOfPeople, input.specialRequests ?? null, input.additionalNotes ?? null,
       input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
+      input.pricingOptionId ?? null, input.pricingPackageId ?? null, JSON.stringify(input.pricingAddonIds ?? []),
       calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
@@ -449,7 +507,8 @@ export async function updateSubmittedStudioBooking(
   try {
     await client.query('BEGIN');
     const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time,
-        preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items
+        preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items,
+        pricing_option_id, pricing_package_id, pricing_addon_ids
       FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
     const current = currentResult.rows[0] as Record<string, unknown> | undefined;
     if (!current) { await client.query('ROLLBACK'); return null; }
@@ -493,7 +552,13 @@ export async function updateSubmittedStudioBooking(
           .map((row) => row.mood_id));
     const makeupServiceIds = input.makeupServiceIds ?? currentItems
       .filter((item) => item.itemType === 'makeup').map((item) => item.originalId);
-    const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, moodIds, makeupServiceIds);
+    const serviceChanged = serviceId !== (current['service_id'] as string | null);
+    const pricingOptionId = input.pricingOptionId === undefined ? (serviceChanged ? null : current['pricing_option_id'] as string | null) : input.pricingOptionId;
+    const pricingPackageId = input.pricingPackageId === undefined ? (serviceChanged ? null : current['pricing_package_id'] as string | null) : input.pricingPackageId;
+    const currentAddonIds = Array.isArray(current['pricing_addon_ids']) ? current['pricing_addon_ids'] as string[] : [];
+    const pricingAddonIds = input.pricingAddonIds ?? (serviceChanged ? [] : currentAddonIds);
+    const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, moodIds, makeupServiceIds,
+      pricingOptionId, pricingPackageId, pricingAddonIds);
 
     await lockAvailabilityDate(client, bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [bookingDate]);
@@ -530,6 +595,7 @@ export async function updateSubmittedStudioBooking(
       availability_slot_id = NULL, preferred_location = $6, number_of_people = $7,
       special_requests = $8, additional_notes = $9, email = $10, phone_number = $11,
       items = $12::jsonb, booking_total = $13, shoot_cost_snapshot = $13,
+      pricing_option_id=$21, pricing_package_id=$22, pricing_addon_ids=$23::jsonb,
       initial_deposit_required = $18, included_photo_allowance_snapshot = $19,
       additional_photo_rate_snapshot = $20, additional_photo_count = 0,
       additional_photo_charges = 0, makeup_start_date = $14::date,
@@ -537,7 +603,8 @@ export async function updateSubmittedStudioBooking(
       WHERE id = $1`, [id, serviceId, bookingDate, bookedStartTime, endTime, preferredLocation,
       numberOfPeople, specialRequests, additionalNotes, email, phoneNumber, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
-      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
+      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      pricingOptionId, pricingPackageId, JSON.stringify(pricingAddonIds)]);
     const updated = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
     return updated;
@@ -778,9 +845,9 @@ export async function decideStudioBookingPayment(
       throw AppError.conflict(`Payment cannot be reviewed while payment status is ${payment.payment_status}`);
     }
     const reason = input.paymentStatus === 'rejected' ? input.paymentRejectionReason : null;
-    await client.query(`UPDATE studio_booking_payments SET payment_status = $2,
+    await client.query(`UPDATE studio_booking_payments SET payment_status = $2::varchar(20),
       payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now(),
-      approved_at = CASE WHEN $2 = 'paid' THEN now() ELSE NULL END
+      approved_at = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN now() ELSE NULL END
       WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId]);
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
@@ -852,7 +919,7 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
       serviceId: 'service_id', bookingDate: 'booking_date', bookedStartTime: 'booked_start_time',
       availabilityDateId: 'availability_date_id', availabilitySlotId: 'availability_slot_id',
       preferredLocation: 'preferred_location', numberOfPeople: 'number_of_people', specialRequests: 'special_requests', additionalNotes: 'additional_notes',
-      email: 'email', phoneNumber: 'phone_number',
+      email: 'email', phoneNumber: 'phone_number', pricingOptionId: 'pricing_option_id', pricingPackageId: 'pricing_package_id',
     };
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {
@@ -861,6 +928,12 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
         values.push(value);
         updates.push(`${column} = $${values.length}${key === 'bookingDate' ? '::date' : key === 'bookedStartTime' ? '::time' : ''}`);
       }
+    }
+    if (input.pricingAddonIds !== undefined) { values.push(JSON.stringify(input.pricingAddonIds)); updates.push(`pricing_addon_ids = $${values.length}::jsonb`); }
+    if (input.serviceId !== undefined && input.serviceId !== currentServiceId) {
+      if (input.pricingOptionId === undefined) { values.push(null); updates.push(`pricing_option_id=$${values.length}`); }
+      if (input.pricingPackageId === undefined) { values.push(null); updates.push(`pricing_package_id=$${values.length}`); }
+      if (input.pricingAddonIds === undefined) { values.push('[]'); updates.push(`pricing_addon_ids=$${values.length}::jsonb`); }
     }
     if (input.bookingDate !== undefined) {
       values.push(null); updates.push(`availability_date_id = $${values.length}`);
@@ -965,7 +1038,11 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     const selectedIds = (selectedResult.rows as { inspiration_id: string }[]).map((row) => row.inspiration_id);
     const selectedMoodResult = await client.query('SELECT mood_id FROM studio_booking_moods WHERE booking_id = $1 ORDER BY mood_id', [id]);
     const selectedMoodIds = (selectedMoodResult.rows as { mood_id: string }[]).map((row) => row.mood_id);
-    const catalog = await createBookingCatalogSnapshot(client, serviceId, selectedIds, selectedMoodIds, []);
+    const selectedAddonIds = Array.isArray(draft['pricing_addon_ids']) ? draft['pricing_addon_ids'] as string[] : [];
+    const pricingOptionId = (draft['pricing_option_id'] as string | null) ?? null;
+    const pricingPackageId = (draft['pricing_package_id'] as string | null) ?? null;
+    const catalog = await createBookingCatalogSnapshot(client, serviceId, selectedIds, selectedMoodIds, [],
+      pricingOptionId, pricingPackageId, selectedAddonIds);
     for (const item of catalog.items.filter((entry) => entry.itemType === 'inspiration')) {
       await client.query(`UPDATE studio_booking_inspirations SET makeup_price_snapshot = $3
         WHERE booking_id = $1 AND inspiration_id = $2`, [id, item.originalId, item.kind === 'makeup_look' ? item.unitPrice : null]);
@@ -975,12 +1052,14 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
       availability_date_id = NULL, availability_slot_id = NULL,
       booking_date = $2::date, booked_start_time = $3::time, booked_end_time = $4::time,
       items = $5::jsonb, booking_total = $6, shoot_cost_snapshot = $6,
+      pricing_option_id=$10, pricing_package_id=$11, pricing_addon_ids=$12::jsonb,
       initial_deposit_required = $7, included_photo_allowance_snapshot = $8,
       additional_photo_rate_snapshot = $9, additional_photo_count = 0,
       additional_photo_charges = 0, makeup_start_date = NULL, makeup_start_time = NULL,
       makeup_end_date = NULL, makeup_end_time = NULL WHERE id = $1`,
     [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
-      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate]);
+      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      pricingOptionId, pricingPackageId, JSON.stringify(selectedAddonIds)]);
     const booking = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
     return booking;
