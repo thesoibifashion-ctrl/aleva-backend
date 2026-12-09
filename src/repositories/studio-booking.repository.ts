@@ -14,7 +14,7 @@ import type {
   SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput, UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
 
-const bookingSelect = `SELECT b.id, b.status, b.submitted_at, b.customer_id,
+const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
   b.number_of_people, b.special_requests, b.additional_notes, b.items, b.booking_total,
@@ -117,6 +117,7 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   });
   return {
     id: row['id'] as string,
+    bookingReference: row['booking_reference'] as string,
     status: row['status'] as StudioBooking['status'],
     submittedAt: dateTime(row['submitted_at']),
     items,

@@ -7,7 +7,7 @@ import type {
   CreateStudioInspirationInput, CreateStudioMoodInput, CreateStudioServiceInput,
   UpdateStudioInspirationInput, UpdateStudioMoodInput, UpdateStudioServiceInput,
 } from '../types/studio.types.js';
-import { listPricingAddons, listStudioPricingOptions } from '../repositories/studio-pricing.repository.js';
+import { getPublicStudioPricingConfiguration, listPricingAddons, listStudioPricingOptions } from '../repositories/studio-pricing.repository.js';
 
 function databaseConflict(error: unknown): never {
   const code = (error as { code?: string } | null)?.code;
@@ -33,7 +33,8 @@ export async function getManagedStudioService(id: string) {
 export async function getPublicStudioService(slug: string) {
   const result = await findServiceBySlug(slug, true);
   if (!result) throw AppError.notFound('Studio service not found');
-  return { ...result, pricingOptions: await listStudioPricingOptions(result.id, true), pricingAddons: await listPricingAddons(result.id, true) };
+  const pricing = await getPublicStudioPricingConfiguration(result.id);
+  return { ...result, ...pricing };
 }
 export async function getStudioServiceInspirations(slug: string) {
   await getPublicStudioService(slug);

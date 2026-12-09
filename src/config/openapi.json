@@ -22832,6 +22832,10 @@
           "id": {
             "type": "string"
           },
+          "bookingReference": {
+            "type": "string",
+            "example": "ALV-2026-0001"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -23040,6 +23044,7 @@
         },
         "required": [
           "id",
+          "bookingReference",
           "status",
           "submittedAt",
           "customer",

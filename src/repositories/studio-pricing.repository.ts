@@ -52,6 +52,87 @@ export async function listStudioPricingOptions(serviceId: string, activeOnly = f
   const result = await pool.query(`SELECT ${optionFields} FROM studio_pricing_options WHERE service_id = $1 ${activeOnly ? 'AND is_active = true' : ''} ORDER BY sort_order, name`, [serviceId]);
   return Promise.all((result.rows as Record<string, unknown>[]).map((r) => mapOption(pool, r, activeOnly)));
 }
+
+/** Load the public pricing tree with a fixed number of queries, keeping add-ons at their configured scope. */
+export async function getPublicStudioPricingConfiguration(serviceId: string): Promise<{
+  pricingOptions: StudioPricingOption[];
+  addons: StudioPricingAddon[];
+  /** Kept for compatibility with the existing public response shape. */
+  pricingAddons: StudioPricingAddon[];
+}> {
+  const [optionResult, serviceAddonResult] = await Promise.all([
+    pool.query(`SELECT ${optionFields} FROM studio_pricing_options
+      WHERE service_id = $1 AND is_active = true ORDER BY sort_order, name`, [serviceId]),
+    pool.query(`SELECT ${addonFields} FROM studio_pricing_addons
+      WHERE service_id = $1 AND pricing_option_id IS NULL AND package_id IS NULL AND is_active = true
+      ORDER BY sort_order, name`, [serviceId]),
+  ]);
+  const options = optionResult.rows as Record<string, unknown>[];
+  const serviceAddons = (serviceAddonResult.rows as Record<string, unknown>[]).map(mapAddon);
+  if (!options.length) return { pricingOptions: [], addons: serviceAddons, pricingAddons: serviceAddons };
+
+  const optionIds = options.map((row) => row['id'] as string);
+  const [packageResult, optionAddonResult] = await Promise.all([
+    pool.query(`SELECT ${packageFields} FROM studio_pricing_packages
+      WHERE pricing_option_id = ANY($1::uuid[]) AND is_active = true ORDER BY sort_order, name`, [optionIds]),
+    pool.query(`SELECT ${addonFields} FROM studio_pricing_addons
+      WHERE service_id = $1 AND pricing_option_id = ANY($2::uuid[]) AND package_id IS NULL AND is_active = true
+      ORDER BY sort_order, name`, [serviceId, optionIds]),
+  ]);
+  const packages = packageResult.rows as Record<string, unknown>[];
+  const packageIds = packages.map((row) => row['id'] as string);
+  const [inclusionResult, packageAddonResult] = packageIds.length
+    ? await Promise.all([
+      pool.query(`SELECT id, package_id, name, description, sort_order FROM studio_pricing_package_inclusions
+        WHERE package_id = ANY($1::uuid[]) ORDER BY sort_order, id`, [packageIds]),
+      pool.query(`SELECT ${addonFields} FROM studio_pricing_addons
+        WHERE service_id = $1 AND package_id = ANY($2::uuid[]) AND is_active = true ORDER BY sort_order, name`, [serviceId, packageIds]),
+    ])
+    : [{ rows: [] as Record<string, unknown>[] }, { rows: [] as Record<string, unknown>[] }];
+
+  const inclusionsByPackage = new Map<string, StudioPricingInclusion[]>();
+  for (const row of inclusionResult.rows as Record<string, unknown>[]) {
+    const packageId = row['package_id'] as string;
+    const values = inclusionsByPackage.get(packageId) ?? [];
+    values.push({ id: row['id'] as string, name: row['name'] as string,
+      description: (row['description'] as string | null) ?? null, sortOrder: Number(row['sort_order']) });
+    inclusionsByPackage.set(packageId, values);
+  }
+  const packageAddons = new Map<string, StudioPricingAddon[]>();
+  for (const row of packageAddonResult.rows as Record<string, unknown>[]) {
+    const addon = mapAddon(row); const values = packageAddons.get(addon.packageId!) ?? [];
+    values.push(addon); packageAddons.set(addon.packageId!, values);
+  }
+  const packagesByOption = new Map<string, StudioPricingPackage[]>();
+  for (const row of packages) {
+    const id = row['id'] as string; const optionId = row['pricing_option_id'] as string;
+    const value: StudioPricingPackage = {
+      id, pricingOptionId: optionId, name: row['name'] as string,
+      slug: (row['slug'] as string | null) ?? null, description: (row['description'] as string | null) ?? null,
+      outfitCount: row['outfit_count'] == null ? null : Number(row['outfit_count']), price: Number(row['price']),
+      includedSoftCopyCount: Number(row['included_soft_copy_count']), inclusions: inclusionsByPackage.get(id) ?? [],
+      addons: packageAddons.get(id) ?? [], isActive: row['is_active'] as boolean, sortOrder: Number(row['sort_order']),
+      createdAt: stamp(row['created_at']), updatedAt: stamp(row['updated_at']),
+    };
+    const values = packagesByOption.get(optionId) ?? []; values.push(value); packagesByOption.set(optionId, values);
+  }
+  const optionAddons = new Map<string, StudioPricingAddon[]>();
+  for (const row of optionAddonResult.rows as Record<string, unknown>[]) {
+    const addon = mapAddon(row); const values = optionAddons.get(addon.pricingOptionId!) ?? [];
+    values.push(addon); optionAddons.set(addon.pricingOptionId!, values);
+  }
+  return {
+    pricingOptions: options.map((row) => {
+      const id = row['id'] as string;
+      return { id, serviceId, name: row['name'] as string, slug: (row['slug'] as string | null) ?? null,
+        description: (row['description'] as string | null) ?? null, packages: packagesByOption.get(id) ?? [],
+        addons: optionAddons.get(id) ?? [], isActive: row['is_active'] as boolean, sortOrder: Number(row['sort_order']),
+        createdAt: stamp(row['created_at']), updatedAt: stamp(row['updated_at']) };
+    }),
+    addons: serviceAddons,
+    pricingAddons: serviceAddons,
+  };
+}
 export async function findStudioPricingOption(idOrSlug: string, serviceId?: string, activeOnly = false): Promise<StudioPricingOption | null> {
   const result = await pool.query(`SELECT ${optionFields} FROM studio_pricing_options WHERE (id::text = $1 OR slug = $1)
     ${serviceId ? 'AND service_id = $2' : ''} ${activeOnly ? 'AND is_active = true' : ''} LIMIT 1`, serviceId ? [idOrSlug, serviceId] : [idOrSlug]);

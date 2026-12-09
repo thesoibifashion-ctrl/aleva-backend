@@ -65,6 +65,7 @@ export interface StudioBookingPayment {
 
 export interface StudioBooking {
   id: string;
+  bookingReference: string;
   status: StudioBookingStatus;
   submittedAt: string | null;
   items: StudioBookingItem[];
