@@ -44,6 +44,7 @@ export const env = {
   notificationEmail: process.env['NOTIFICATION_EMAIL'] ?? '',
 
   paystackSecretKey: requireEnv('PAYSTACK_SECRET_KEY'),
+  paystackRedirectUrl: process.env['PAYSTACK_REDIRECT_URL'] ?? '',
 
   get isProduction() {
     return this.nodeEnv === 'production';

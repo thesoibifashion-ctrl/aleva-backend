@@ -10,6 +10,7 @@ import {
   reviewStudioBookingPayment, submitMyStudioBookingDraft, submitMyStudioBookingPaymentProof,
   updateMyStudioBookingDraft, updateMySubmittedStudioBooking,
 } from '../services/studio-booking.service.js';
+import { initializeStudioBookingPayment } from '../services/studio-paystack.service.js';
 import {
   createDirectStudioBookingSchema, studioBookingPaymentDecisionSchema,
   submitStudioBookingPaymentProofSchema, updateStudioBookingDraftSchema,
@@ -28,7 +29,19 @@ export async function createDirectBooking(req: MaybeAuthenticatedRequest, res: R
   try {
     const parsed = createDirectStudioBookingSchema.safeParse(req.body);
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio booking');
-    sendSuccess(res, 'Studio booking submitted for review', await createMyDirectStudioBooking(customerId(req), parsed.data), HttpStatus.CREATED);
+    const id = customerId(req);
+    const booking = await createMyDirectStudioBooking(id, parsed.data);
+    if (parsed.data.paymentMethod === 'paystack') {
+      const payment = await initializeStudioBookingPayment(booking.id, id, parsed.data.paymentAmount);
+      const updatedBooking = await getMySubmittedStudioBooking(id, booking.id);
+      sendSuccess(res, 'Studio booking submitted and Paystack payment initialized', {
+        booking: updatedBooking,
+        payment,
+      }, HttpStatus.CREATED);
+      return;
+    }
+    // Bank transfer follows the existing booking/proof workflow; paymentAmount is intentionally ignored.
+    sendSuccess(res, 'Studio booking submitted for review', booking, HttpStatus.CREATED);
   } catch (error) { next(error); }
 }
 export async function listBookingDrafts(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {

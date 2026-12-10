@@ -4,7 +4,10 @@ import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
 import { env } from '../config/env.js';
-import { calculateStudioBookingFinancialSummary, calculateStudioDeposit, isValidInitialStudioPaymentAmount } from '../utils/studio-booking-finance.js';
+import {
+  calculateStudioBookingFinancialSummary, calculateStudioDeposit,
+  isValidInitialStudioPaymentAmount, isWithinOutstandingStudioBalance,
+} from '../utils/studio-booking-finance.js';
 import { allocateStudioPayment } from '../utils/studio-booking-finance.js';
 import { assertStudioMoodSelection } from '../utils/studio-mood-selection.js';
 import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
@@ -765,7 +768,7 @@ async function createStudioPaymentAttemptInTransaction(
       ? 'The initial Paystack payment must be at least the configured initial deposit'
       : 'The initial payment must equal the configured initial deposit');
   }
-  if (Math.round(amount * 100) > Math.round(available * 100)) {
+  if (!isWithinOutstandingStudioBalance(amount, available)) {
     throw AppError.badRequest('Payment amount exceeds the outstanding booking balance');
   }
 

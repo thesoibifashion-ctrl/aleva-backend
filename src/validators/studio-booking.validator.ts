@@ -9,6 +9,8 @@ const uniqueUuidArray = z.array(z.string().uuid()).max(100).default([])
   .refine((ids) => new Set(ids).size === ids.length, 'IDs must not contain duplicates');
 
 export const createDirectStudioBookingSchema = z.object({
+  paymentMethod: z.enum(['bank_transfer', 'paystack']).optional(),
+  paymentAmount: z.number().finite().optional(),
   serviceId: z.string().uuid(),
   inspirationIds: uniqueUuidArray,
   moodIds: uniqueUuidArray,
@@ -24,6 +26,13 @@ export const createDirectStudioBookingSchema = z.object({
   phoneNumber: z.string().trim().min(1).max(50).optional(),
   specialRequests: z.string().trim().max(10_000).nullable().optional(),
   additionalNotes: z.string().trim().max(10_000).nullable().optional(),
+}).superRefine((value, context) => {
+  if (value.paymentMethod !== 'paystack') return;
+  if (value.paymentAmount === undefined) {
+    context.addIssue({ code: 'custom', path: ['paymentAmount'], message: 'paymentAmount is required for Paystack payments' });
+  } else if (value.paymentAmount <= 0 || Math.abs(value.paymentAmount * 100 - Math.round(value.paymentAmount * 100)) > 1e-7) {
+    context.addIssue({ code: 'custom', path: ['paymentAmount'], message: 'paymentAmount must be a positive amount with at most two decimal places' });
+  }
 });
 
 export const updateSubmittedStudioBookingSchema = z.object({

@@ -142,6 +142,8 @@ export interface UpdateStudioBookingDraftInput {
 }
 
 export interface CreateDirectStudioBookingInput {
+  paymentMethod?: 'bank_transfer' | 'paystack';
+  paymentAmount?: number;
   serviceId: string;
   inspirationIds: string[];
   moodIds: string[];

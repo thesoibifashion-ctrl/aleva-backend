@@ -50,6 +50,10 @@ export function isValidInitialStudioPaymentAmount(
   return method === 'paystack' ? amountMinor >= minimumMinor : amountMinor === minimumMinor;
 }
 
+export function isWithinOutstandingStudioBalance(amount: number, available: number): boolean {
+  return toMinorUnits(amount) <= toMinorUnits(available);
+}
+
 export function calculateStudioBookingFinancialSummary(
   input: StudioBookingFinancialSummaryInput,
 ): StudioBookingFinancialSummary {

@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   allocateStudioPayment, calculateStudioBookingFinancialSummary, calculateStudioDeposit,
-  isValidInitialStudioPaymentAmount,
+  isValidInitialStudioPaymentAmount, isWithinOutstandingStudioBalance,
 } from '../src/utils/studio-booking-finance.ts';
 import { matchesStudioPaystackPayment } from '../src/utils/studio-paystack.ts';
+import { createDirectStudioBookingSchema } from '../src/validators/studio-booking.validator.ts';
 
 const bookingRepository = await readFile(new URL('../src/repositories/studio-booking.repository.ts', import.meta.url), 'utf8');
 const paystackService = await readFile(new URL('../src/services/studio-paystack.service.ts', import.meta.url), 'utf8');
+const bookingController = await readFile(new URL('../src/controllers/studio-booking.controller.ts', import.meta.url), 'utf8');
 
 test('initial deposit is 20 percent rounded to the nearest kobo', () => {
   assert.equal(calculateStudioDeposit(100_000), 20_000);
@@ -24,6 +26,23 @@ test('first Paystack payment accepts the deposit, higher amounts and the full bo
   assert.equal(isValidInitialStudioPaymentAmount('paystack', 50_000, 20_000), true);
   assert.equal(isValidInitialStudioPaymentAmount('paystack', 100_000, 20_000), true);
   assert.equal(isValidInitialStudioPaymentAmount('paystack', 19_999.99, 20_000), false);
+  assert.equal(isWithinOutstandingStudioBalance(20_000, 100_000), true);
+  assert.equal(isWithinOutstandingStudioBalance(50_000, 100_000), true);
+  assert.equal(isWithinOutstandingStudioBalance(100_000, 100_000), true);
+  assert.equal(isWithinOutstandingStudioBalance(100_000.01, 100_000), false);
+});
+
+test('direct booking requires a valid Paystack amount but ignores bank-transfer paymentAmount', () => {
+  const booking = {
+    serviceId: 'a8c2a123-4567-4abc-8def-123456789abc',
+    bookingDate: '2030-05-20', bookedStartTime: '10:00',
+    preferredLocation: 'Studio', numberOfPeople: 1,
+  };
+  assert.equal(createDirectStudioBookingSchema.safeParse({ ...booking, paymentMethod: 'paystack' }).success, false);
+  assert.equal(createDirectStudioBookingSchema.safeParse({ ...booking, paymentMethod: 'paystack', paymentAmount: 20_000 }).success, true);
+  assert.equal(createDirectStudioBookingSchema.safeParse({ ...booking, paymentMethod: 'bank_transfer', paymentAmount: -5 }).success, true);
+  assert.match(bookingController, /if \(parsed\.data\.paymentMethod === 'paystack'\)/);
+  assert.match(bookingController, /paymentAmount is intentionally ignored/);
 });
 
 test('first bank-transfer payment retains the exact-deposit rule', () => {

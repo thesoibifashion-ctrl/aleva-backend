@@ -18,6 +18,9 @@ export async function initializeStudioBookingPayment(
   customerId: string,
   amount?: number,
 ): Promise<{ paymentId: string; amount: number; reference: string; accessCode: string; authorizationUrl: string }> {
+  if (!env.paystackRedirectUrl) {
+    throw new AppError('Missing required environment variable: PAYSTACK_REDIRECT_URL');
+  }
   const payment = await createStudioPaystackPaymentAttempt(bookingId, customerId, amount);
   if (!payment) throw AppError.notFound('Studio booking not found');
   try {
@@ -28,6 +31,7 @@ export async function initializeStudioBookingPayment(
       amount: Math.round(payment.amount * 100),
       currency: 'NGN',
       reference: payment.reference,
+      callback_url: env.paystackRedirectUrl,
       metadata: { studioBookingId: bookingId, studioPaymentId: payment.id },
     });
     const result = response.data.data;
