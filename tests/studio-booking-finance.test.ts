@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
   allocateStudioPayment, calculateStudioBookingFinancialSummary, calculateStudioDeposit,
+  isValidInitialStudioPaymentAmount,
 } from '../src/utils/studio-booking-finance.ts';
 import { matchesStudioPaystackPayment } from '../src/utils/studio-paystack.ts';
+
+const bookingRepository = await readFile(new URL('../src/repositories/studio-booking.repository.ts', import.meta.url), 'utf8');
+const paystackService = await readFile(new URL('../src/services/studio-paystack.service.ts', import.meta.url), 'utf8');
 
 test('initial deposit is 20 percent rounded to the nearest kobo', () => {
   assert.equal(calculateStudioDeposit(100_000), 20_000);
@@ -12,6 +17,25 @@ test('initial deposit is 20 percent rounded to the nearest kobo', () => {
 
 test('deposit calculation uses the configured percentage', () => {
   assert.equal(calculateStudioDeposit(100_000, 15), 15_000);
+});
+
+test('first Paystack payment accepts the deposit, higher amounts and the full booking total', () => {
+  assert.equal(isValidInitialStudioPaymentAmount('paystack', 20_000, 20_000), true);
+  assert.equal(isValidInitialStudioPaymentAmount('paystack', 50_000, 20_000), true);
+  assert.equal(isValidInitialStudioPaymentAmount('paystack', 100_000, 20_000), true);
+  assert.equal(isValidInitialStudioPaymentAmount('paystack', 19_999.99, 20_000), false);
+});
+
+test('first bank-transfer payment retains the exact-deposit rule', () => {
+  assert.equal(isValidInitialStudioPaymentAmount('bank_transfer', 20_000, 20_000), true);
+  assert.equal(isValidInitialStudioPaymentAmount('bank_transfer', 20_001, 20_000), false);
+});
+
+test('Paystack initializes the selected amount and persists the verified amount', () => {
+  assert.match(paystackService, /amount: Math\.round\(payment\.amount \* 100\)/);
+  assert.match(paystackService, /completeStudioPaystackPayment\(reference, 'paid', transaction\.amount \/ 100\)/);
+  assert.match(bookingRepository, /actual_amount = \$2/);
+  assert.match(bookingRepository, /SUM\(COALESCE\(sp\.actual_amount, sp\.amount\)\)/);
 });
 
 test('financial summary retains shoot balance and charges additional photos', () => {
@@ -37,6 +61,20 @@ test('financial summary retains shoot balance and charges additional photos', ()
     totalBookingCost: 109_000,
     totalOutstanding: 89_000,
   });
+});
+
+test('financial summary uses verified payment amounts as approved funds', () => {
+  const summary = calculateStudioBookingFinancialSummary({
+    shootCost: 100_000,
+    includedPhotoAllowance: 10,
+    additionalPhotoCount: 0,
+    additionalPhotoRate: 3_000,
+    totalPaidApproved: 60_000,
+    paidShoot: 60_000,
+    paidAdditionalPhotos: 0,
+  });
+  assert.equal(summary.totalPaidApproved, 60_000);
+  assert.equal(summary.totalOutstanding, 40_000);
 });
 
 test('payment allocation applies funds to shoot before additional photos', () => {

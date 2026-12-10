@@ -4,7 +4,7 @@ import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
 import { env } from '../config/env.js';
-import { calculateStudioBookingFinancialSummary, calculateStudioDeposit } from '../utils/studio-booking-finance.js';
+import { calculateStudioBookingFinancialSummary, calculateStudioDeposit, isValidInitialStudioPaymentAmount } from '../utils/studio-booking-finance.js';
 import { allocateStudioPayment } from '../utils/studio-booking-finance.js';
 import { assertStudioMoodSelection } from '../utils/studio-mood-selection.js';
 import { countBookingsOverlappingHour, findAvailabilityBlock, lockAvailabilityDate } from './studio-availability.repository.js';
@@ -65,7 +65,7 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_a
   ) ORDER BY sp.created_at DESC)
     FROM studio_booking_payments sp LEFT JOIN profiles reviewer ON reviewer.id = sp.reviewed_by
     WHERE sp.booking_id = b.id), '[]'::json) AS payments,
-  COALESCE((SELECT SUM(CASE WHEN sp.payment_method = 'bank_transfer' THEN COALESCE(sp.actual_amount, sp.amount) ELSE sp.amount END) FROM studio_booking_payments sp
+  COALESCE((SELECT SUM(COALESCE(sp.actual_amount, sp.amount)) FROM studio_booking_payments sp
     WHERE sp.booking_id = b.id AND sp.payment_status = 'paid'), 0) AS paid_total,
   COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
     JOIN studio_booking_payments sp ON sp.id = a.payment_id
@@ -728,7 +728,7 @@ async function createStudioPaymentAttemptInTransaction(
   if (!booking) return null;
 
   const totalsResult = await client.query(`SELECT
-      (SELECT COALESCE(SUM(CASE WHEN payment_method = 'bank_transfer' THEN COALESCE(actual_amount, amount) ELSE amount END), 0) FROM studio_booking_payments
+      (SELECT COALESCE(SUM(COALESCE(actual_amount, amount)), 0) FROM studio_booking_payments
         WHERE booking_id = $1 AND payment_status = 'paid') AS paid_total,
       (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
         JOIN studio_booking_payments p ON p.id = a.payment_id
@@ -760,8 +760,10 @@ async function createStudioPaymentAttemptInTransaction(
   const deposit = Number(booking['initial_deposit_required']);
   const amount = requestedAmount ?? (firstPayment ? deposit : available);
   if (!Number.isFinite(amount) || amount <= 0) throw AppError.badRequest('Payment amount must be greater than zero');
-  if (firstPayment && Math.round(amount * 100) !== Math.round(deposit * 100)) {
-    throw AppError.badRequest('The initial payment must equal the configured initial deposit');
+  if (firstPayment && !isValidInitialStudioPaymentAmount(method, amount, deposit)) {
+    throw AppError.badRequest(method === 'paystack'
+      ? 'The initial Paystack payment must be at least the configured initial deposit'
+      : 'The initial payment must equal the configured initial deposit');
   }
   if (Math.round(amount * 100) > Math.round(available * 100)) {
     throw AppError.badRequest('Payment amount exceeds the outstanding booking balance');
@@ -857,7 +859,7 @@ export async function decideStudioBookingPayment(
     const reason = input.paymentStatus === 'rejected' ? input.paymentRejectionReason : null;
     await client.query(`UPDATE studio_booking_payments SET payment_status = $2::varchar(20),
       payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now(),
-      actual_amount = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN $5 ELSE NULL END,
+      actual_amount = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN $5::numeric ELSE NULL END,
       approved_at = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN now() ELSE NULL END
       WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId,
       input.paymentStatus === 'paid' ? input.actualAmount : null]);
@@ -907,6 +909,7 @@ export async function findStudioPaystackPaymentByReference(reference: string): P
 export async function completeStudioPaystackPayment(
   reference: string,
   outcome: 'paid' | 'failed',
+  verifiedAmount?: number,
 ): Promise<{ id: string; bookingId: string; status: StudioBookingPayment['paymentStatus'] }> {
   const client = await pool.connect();
   try {
@@ -924,9 +927,12 @@ export async function completeStudioPaystackPayment(
       return { id: payment.id, bookingId: payment.booking_id, status: 'paid' };
     }
     if (outcome === 'paid') {
-      await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid',
+      if (!Number.isFinite(verifiedAmount) || (verifiedAmount ?? 0) <= 0) {
+        throw AppError.badRequest('Verified Paystack amount is required to complete payment');
+      }
+      await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid', actual_amount = $2,
         approved_at = COALESCE(approved_at, now()), submitted_at = COALESCE(submitted_at, now())
-        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id]);
+        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id, verifiedAmount]);
     } else {
       await client.query(`UPDATE studio_booking_payments SET payment_status = 'failed'
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);

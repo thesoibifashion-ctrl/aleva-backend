@@ -40,6 +40,16 @@ export function calculateStudioDeposit(shootCost: number, percentage = 20): numb
   return fromMinorUnits(Math.round(toMinorUnits(shootCost) * percentage / 100));
 }
 
+export function isValidInitialStudioPaymentAmount(
+  method: 'bank_transfer' | 'paystack',
+  amount: number,
+  minimumAmount: number,
+): boolean {
+  const amountMinor = toMinorUnits(amount);
+  const minimumMinor = toMinorUnits(minimumAmount);
+  return method === 'paystack' ? amountMinor >= minimumMinor : amountMinor === minimumMinor;
+}
+
 export function calculateStudioBookingFinancialSummary(
   input: StudioBookingFinancialSummaryInput,
 ): StudioBookingFinancialSummary {
