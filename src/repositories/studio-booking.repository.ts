@@ -14,6 +14,13 @@ import type {
   SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput, UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
 
+async function getPhotographyDepositPercentage(client: PoolClient): Promise<number> {
+  const result = await client.query("SELECT value FROM settings WHERE key = 'photography_deposit_percentage'");
+  const percentage = Number((result.rows[0] as { value?: string } | undefined)?.value);
+  if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) throw new AppError('Photography deposit percentage setting is missing or invalid');
+  return percentage;
+}
+
 const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
@@ -47,7 +54,7 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_a
     WHERE bm.booking_id = b.id), '[]'::json) AS moods,
   COALESCE((SELECT json_agg(json_build_object(
     'id', sp.id, 'paymentType', sp.payment_type, 'method', sp.payment_method,
-    'reference', sp.payment_reference, 'amount', sp.amount, 'paymentStatus', sp.payment_status,
+    'reference', sp.payment_reference, 'amount', sp.amount, 'actualAmount', sp.actual_amount, 'paymentStatus', sp.payment_status,
     'receiptUrl', sp.receipt_url, 'receiptPublicId', sp.receipt_public_id,
     'submittedAt', sp.submitted_at, 'approvedAt', sp.approved_at,
     'accessCode', sp.access_code, 'authorizationUrl', sp.authorization_url,
@@ -58,7 +65,7 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_a
   ) ORDER BY sp.created_at DESC)
     FROM studio_booking_payments sp LEFT JOIN profiles reviewer ON reviewer.id = sp.reviewed_by
     WHERE sp.booking_id = b.id), '[]'::json) AS payments,
-  COALESCE((SELECT SUM(sp.amount) FROM studio_booking_payments sp
+  COALESCE((SELECT SUM(CASE WHEN sp.payment_method = 'bank_transfer' THEN COALESCE(sp.actual_amount, sp.amount) ELSE sp.amount END) FROM studio_booking_payments sp
     WHERE sp.booking_id = b.id AND sp.payment_status = 'paid'), 0) AS paid_total,
   COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
     JOIN studio_booking_payments sp ON sp.id = a.payment_id
@@ -91,6 +98,8 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
     method: payment['method'] as StudioBookingPayment['method'],
     reference: payment['reference'] as string,
     amount: Number(payment['amount']),
+    actualAmount: nullableNumber(payment['actualAmount']) ?? (payment['method'] === 'paystack' && payment['paymentStatus'] === 'paid'
+      ? Number(payment['amount']) : null),
     paymentStatus: payment['paymentStatus'] as StudioBookingPayment['paymentStatus'],
     receiptUrl: (payment['receiptUrl'] as string | null) ?? null,
     receiptPublicId: (payment['receiptPublicId'] as string | null) ?? null,
@@ -485,7 +494,7 @@ export async function createDirectStudioBooking(
       input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
       input.pricingOptionId ?? null, input.pricingPackageId ?? null, JSON.stringify(input.pricingAddonIds ?? []),
-      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     await syncBookingMoods(client, bookingId, input.moodIds);
@@ -604,7 +613,7 @@ export async function updateSubmittedStudioBooking(
       WHERE id = $1`, [id, serviceId, bookingDate, bookedStartTime, endTime, preferredLocation,
       numberOfPeople, specialRequests, additionalNotes, email, phoneNumber, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
-      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
       pricingOptionId, pricingPackageId, JSON.stringify(pricingAddonIds)]);
     const updated = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
@@ -719,7 +728,7 @@ async function createStudioPaymentAttemptInTransaction(
   if (!booking) return null;
 
   const totalsResult = await client.query(`SELECT
-      (SELECT COALESCE(SUM(amount), 0) FROM studio_booking_payments
+      (SELECT COALESCE(SUM(CASE WHEN payment_method = 'bank_transfer' THEN COALESCE(actual_amount, amount) ELSE amount END), 0) FROM studio_booking_payments
         WHERE booking_id = $1 AND payment_status = 'paid') AS paid_total,
       (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
         JOIN studio_booking_payments p ON p.id = a.payment_id
@@ -752,7 +761,7 @@ async function createStudioPaymentAttemptInTransaction(
   const amount = requestedAmount ?? (firstPayment ? deposit : available);
   if (!Number.isFinite(amount) || amount <= 0) throw AppError.badRequest('Payment amount must be greater than zero');
   if (firstPayment && Math.round(amount * 100) !== Math.round(deposit * 100)) {
-    throw AppError.badRequest('The initial payment must equal the required 20% deposit');
+    throw AppError.badRequest('The initial payment must equal the configured initial deposit');
   }
   if (Math.round(amount * 100) > Math.round(available * 100)) {
     throw AppError.badRequest('Payment amount exceeds the outstanding booking balance');
@@ -848,8 +857,29 @@ export async function decideStudioBookingPayment(
     const reason = input.paymentStatus === 'rejected' ? input.paymentRejectionReason : null;
     await client.query(`UPDATE studio_booking_payments SET payment_status = $2::varchar(20),
       payment_rejection_reason = $3, reviewed_by = $4, reviewed_at = now(),
+      actual_amount = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN $5 ELSE NULL END,
       approved_at = CASE WHEN $2::varchar(20) = 'paid'::varchar(20) THEN now() ELSE NULL END
-      WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId]);
+      WHERE id = $1`, [payment.id, input.paymentStatus, reason, adminProfileId,
+      input.paymentStatus === 'paid' ? input.actualAmount : null]);
+    if (input.paymentStatus === 'paid') {
+      const bookingFinance = await client.query('SELECT shoot_cost_snapshot, additional_photo_charges FROM studio_bookings WHERE id = $1', [id]);
+      const finance = bookingFinance.rows[0] as { shoot_cost_snapshot: number; additional_photo_charges: number };
+      const paidResult = await client.query(`SELECT
+        COALESCE(SUM(CASE WHEN p.payment_method='bank_transfer' THEN COALESCE(p.actual_amount,p.amount) ELSE p.amount END),0) AS total,
+        COALESCE(SUM(a.amount) FILTER (WHERE a.component='shoot'),0) AS shoot,
+        COALESCE(SUM(a.amount) FILTER (WHERE a.component='additional_photos'),0) AS photos
+        FROM studio_booking_payments p LEFT JOIN studio_booking_payment_allocations a ON a.payment_id=p.id
+        WHERE p.booking_id=$1 AND p.payment_status='paid' AND p.id<>$2`, [id, payment.id]);
+      const paid = paidResult.rows[0] as { total: number; shoot: number; photos: number };
+      const amountToAllocate = Math.min(input.actualAmount, Math.max(0,
+        Number(finance.shoot_cost_snapshot) + Number(finance.additional_photo_charges) - Number(paid.total)));
+      await client.query('DELETE FROM studio_booking_payment_allocations WHERE payment_id = $1', [payment.id]);
+      const allocations = allocateStudioPayment(amountToAllocate,
+        Math.max(0, Number(finance.shoot_cost_snapshot) - Number(paid.shoot)),
+        Math.max(0, Number(finance.additional_photo_charges) - Number(paid.photos)));
+      for (const allocation of allocations) await client.query(`INSERT INTO studio_booking_payment_allocations (payment_id, component, amount)
+        VALUES ($1, $2, $3)`, [payment.id, allocation.component, allocation.amount]);
+    }
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
     return result;
@@ -1059,7 +1089,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
       additional_photo_charges = 0, makeup_start_date = NULL, makeup_start_time = NULL,
       makeup_end_date = NULL, makeup_end_time = NULL WHERE id = $1`,
     [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
-      calculateStudioDeposit(catalog.total), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
       pricingOptionId, pricingPackageId, JSON.stringify(selectedAddonIds)]);
     const booking = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');

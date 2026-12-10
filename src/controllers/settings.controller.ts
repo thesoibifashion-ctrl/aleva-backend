@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { getAllSettings, patchSetting } from '../services/settings.service.js';
+import { findSettingByKey } from '../repositories/settings.repository.js';
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/response.js';
 import { z } from 'zod';
@@ -47,6 +48,16 @@ export async function listSettings(
   } catch (err) {
     next(err);
   }
+}
+
+export async function getPhotographyDepositPercentage(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const setting = await findSettingByKey('photography_deposit_percentage');
+    if (!setting) throw AppError.notFound('Photography deposit percentage setting is not initialized');
+    const value = Number(setting.value);
+    if (!Number.isFinite(value) || value <= 0 || value > 100) throw new AppError('Photography deposit percentage setting is invalid');
+    sendSuccess(res, 'Photography deposit percentage retrieved', { key: setting.key, value });
+  } catch (err) { next(err); }
 }
 
 export async function updateSetting(

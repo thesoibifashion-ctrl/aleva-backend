@@ -1,5 +1,14 @@
+import type { ApiSuccess } from './api.types.js';
+
 export type StudioBookingStatus = 'draft' | 'pending_review' | 'in_progress' | 'completed';
 export type SubmittedStudioBookingStatus = Exclude<StudioBookingStatus, 'draft'>;
+
+export interface PhotographyDepositPercentageSetting {
+  key: 'photography_deposit_percentage';
+  value: number;
+}
+
+export type PhotographyDepositPercentageResponse = ApiSuccess<PhotographyDepositPercentageSetting>;
 
 export interface StudioBookingInspiration {
   id: string;
@@ -48,7 +57,10 @@ export interface StudioBookingPayment {
   paymentType: 'studio';
   method: 'bank_transfer' | 'paystack';
   reference: string;
+  /** Expected amount requested/initiated for this payment. */
   amount: number;
+  /** Actual received amount; null until approved. Paystack values reflect verified amount. */
+  actualAmount: number | null;
   paymentStatus: 'unpaid' | 'initializing' | 'pending' | 'pending_approval' | 'paid' | 'rejected' | 'failed';
   receiptUrl: string | null;
   receiptPublicId: string | null;
@@ -105,6 +117,10 @@ export interface StudioBookingFinancialSummary {
   totalBookingCost: number;
   totalOutstanding: number;
 }
+
+/** Customer booking API payload; `total` is the photography booking price. */
+export type CustomerStudioBookingResponse = ApiSuccess<StudioBooking>;
+export type CustomerStudioBookingListResponse = ApiSuccess<StudioBooking[]>;
 
 export interface UpdateStudioBookingDraftInput {
   serviceId?: string | null;
@@ -173,7 +189,9 @@ export interface CreateStudioBookingPaymentInput {
 }
 
 export type StudioBookingPaymentDecisionInput =
-  | { paymentStatus: 'paid'; paymentId?: string }
+  /** Admin approval request for a bank transfer; actualAmount is required. */
+  | { paymentStatus: 'paid'; paymentId?: string; actualAmount: number }
+  /** Admin rejection retains the existing required reason. */
   | { paymentStatus: 'rejected'; paymentId?: string; paymentRejectionReason: string };
 
 export interface AdminStudioBookingFilters {

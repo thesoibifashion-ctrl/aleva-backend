@@ -10,6 +10,10 @@ test('initial deposit is 20 percent rounded to the nearest kobo', () => {
   assert.equal(calculateStudioDeposit(10_000.03), 2_000.01);
 });
 
+test('deposit calculation uses the configured percentage', () => {
+  assert.equal(calculateStudioDeposit(100_000, 15), 15_000);
+});
+
 test('financial summary retains shoot balance and charges additional photos', () => {
   const summary = calculateStudioBookingFinancialSummary({
     shootCost: 100_000,

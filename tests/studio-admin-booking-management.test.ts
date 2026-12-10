@@ -15,8 +15,9 @@ test('manual payment decisions explicitly type the shared status parameter and t
   assert.match(repository, /CASE WHEN \$2::varchar\(20\) = 'paid'::varchar\(20\) THEN now\(\) ELSE NULL END/);
   assert.match(repository, /AND payment_status = 'pending_approval'[\s\S]*?FOR UPDATE/);
   assert.match(repository, /payment_method !== 'bank_transfer'/);
-  assert.match(repository, /WHERE id = \$1`, \[payment\.id, input\.paymentStatus, reason, adminProfileId\]/);
-  assert.equal(studioBookingPaymentDecisionSchema.safeParse({ paymentStatus: 'paid' }).success, true);
+  assert.match(repository, /actual_amount = CASE WHEN \$2::varchar\(20\) = 'paid'/);
+  assert.equal(studioBookingPaymentDecisionSchema.safeParse({ paymentStatus: 'paid', actualAmount: 35000 }).success, true);
+  assert.equal(studioBookingPaymentDecisionSchema.safeParse({ paymentStatus: 'paid' }).success, false);
   assert.equal(studioBookingPaymentDecisionSchema.safeParse({ paymentStatus: 'rejected', paymentRejectionReason: 'Invalid receipt' }).success, true);
 });
 

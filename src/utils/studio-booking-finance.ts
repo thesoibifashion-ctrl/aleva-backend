@@ -35,8 +35,9 @@ export function fromMinorUnits(amount: number): number {
   return amount / 100;
 }
 
-export function calculateStudioDeposit(shootCost: number): number {
-  return fromMinorUnits(Math.round(toMinorUnits(shootCost) * 0.2));
+export function calculateStudioDeposit(shootCost: number, percentage = 20): number {
+  if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) throw new RangeError('Deposit percentage must be between 0 and 100');
+  return fromMinorUnits(Math.round(toMinorUnits(shootCost) * percentage / 100));
 }
 
 export function calculateStudioBookingFinancialSummary(

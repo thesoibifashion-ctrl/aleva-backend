@@ -57,7 +57,7 @@ export const initializeStudioPaystackPaymentSchema = z.object({
 });
 
 export const studioBookingPaymentDecisionSchema = z.discriminatedUnion('paymentStatus', [
-  z.object({ paymentStatus: z.literal('paid'), paymentId: z.string().uuid().optional() }),
+  z.object({ paymentStatus: z.literal('paid'), paymentId: z.string().uuid().optional(), actualAmount: z.number().finite().positive().multipleOf(0.01) }),
   z.object({
     paymentStatus: z.literal('rejected'),
     paymentId: z.string().uuid().optional(),
