@@ -315,7 +315,7 @@ export async function createStudioGalleryEdit(galleryId: string, input: CreateSt
   return withTransaction(async (client) => {
     const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
     if (!gallery.rows.length) return null;
-    await assertPhotoChargesSettled(client, galleryId);
+    await assertPhotoSelectionSubmitted(client, galleryId);
     await client.query(`INSERT INTO studio_gallery_edits (gallery_id, original_photo_id, image_url, image_public_id, caption)
       VALUES ($1, $2, $3, $4, $5)`, [galleryId, input.originalPhotoId ?? null, input.imageUrl, input.imagePublicId, input.caption ?? null]);
     await enqueueEditedPhotosReadyIfComplete(client, galleryId);
@@ -327,7 +327,7 @@ export async function updateStudioGalleryEdit(galleryId: string, editId: string,
   return withTransaction(async (client) => {
     const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
     if (!gallery.rows.length) return null;
-    await assertPhotoChargesSettled(client, galleryId);
+    await assertPhotoSelectionSubmitted(client, galleryId);
     const columns: Record<string, string> = { imageUrl: 'image_url', imagePublicId: 'image_public_id', originalPhotoId: 'original_photo_id', caption: 'caption' };
     const values: unknown[] = []; const updates: string[] = [];
     for (const [key, column] of Object.entries(columns)) {
@@ -357,20 +357,11 @@ async function enqueueEditedPhotosReadyIfComplete(client: PoolClient, galleryId:
   }
 }
 
-async function assertPhotoChargesSettled(client: PoolClient, galleryId: string): Promise<void> {
-  const result = await client.query(`SELECT g.selection_submitted_at, b.additional_photo_charges,
-      COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
-        JOIN studio_booking_payments p ON p.id = a.payment_id
-        WHERE p.booking_id = b.id AND p.payment_status = 'paid'
-          AND a.component = 'additional_photos'), 0) AS paid_additional_photos
-    FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
-    WHERE g.id = $1`, [galleryId]);
-  const row = result.rows[0] as Record<string, unknown> | undefined;
+async function assertPhotoSelectionSubmitted(client: PoolClient, galleryId: string): Promise<void> {
+  const result = await client.query('SELECT selection_submitted_at FROM studio_booking_galleries WHERE id = $1', [galleryId]);
+  const row = result.rows[0] as { selection_submitted_at: string | null } | undefined;
   if (!row) throw AppError.notFound('Studio gallery not found');
-  if (!row['selection_submitted_at']) throw AppError.conflict('Customer photo selections must be submitted before editing begins');
-  if (Number(row['paid_additional_photos']) < Number(row['additional_photo_charges'])) {
-    throw AppError.conflict('Additional-photo charges must be paid before editing begins');
-  }
+  if (!row.selection_submitted_at) throw AppError.conflict('Customer photo selections must be submitted before editing begins');
 }
 export async function deleteStudioGalleryEdit(galleryId: string, editId: string): Promise<boolean> {
   return withTransaction(async (client) => {

@@ -737,6 +737,7 @@ async function createStudioPaymentAttemptInTransaction(
   options: { paymentStatus: 'initializing' | 'pending_approval'; receiptUrl?: string; receiptPublicId?: string },
 ): Promise<StudioPaymentAttemptCreation | null> {
   const bookingResult = await client.query(`SELECT b.id, b.shoot_cost_snapshot, b.initial_deposit_required,
+      b.included_photo_allowance_snapshot, b.additional_photo_count, b.additional_photo_rate_snapshot,
       b.additional_photo_charges, p.email AS customer_email
     FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
     WHERE b.id = $1 AND b.customer_id = $2 AND b.submitted_at IS NOT NULL FOR UPDATE OF b`, [bookingId, customerId]);
@@ -768,10 +769,22 @@ async function createStudioPaymentAttemptInTransaction(
   }
   const shootCost = Number(booking['shoot_cost_snapshot']);
   const photoCharges = Number(booking['additional_photo_charges']);
-  const totalCost = shootCost + photoCharges;
   const paid = Number(totals['paid_total']);
   const reserved = Number(totals['reserved_shoot']) + Number(totals['reserved_photos']);
-  const available = Math.max(0, totalCost - paid - reserved);
+  const currentFinancialSummary = calculateStudioBookingFinancialSummary({
+    shootCost,
+    initialDepositRequired: Number(booking['initial_deposit_required']),
+    includedPhotoAllowance: Number(booking['included_photo_allowance_snapshot'] ?? 0),
+    additionalPhotoCount: Number(booking['additional_photo_count'] ?? 0),
+    additionalPhotoRate: Number(booking['additional_photo_rate_snapshot'] ?? 0),
+    additionalPhotoCharges: photoCharges,
+    totalPaidApproved: paid,
+    paidShoot: Number(totals['paid_shoot']),
+    paidAdditionalPhotos: Number(totals['paid_photos']),
+  });
+  const outstanding = currentFinancialSummary.totalOutstanding;
+  if (outstanding <= 0) throw AppError.conflict('Studio booking is fully paid');
+  const available = Math.max(0, outstanding - reserved);
   const firstPayment = Number(totals['has_payment']) === 0;
   const deposit = Number(booking['initial_deposit_required']);
   const amount = requestedAmount ?? (firstPayment ? deposit : available);
