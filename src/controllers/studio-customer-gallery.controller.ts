@@ -5,7 +5,7 @@ import { hasRoleAtLeast } from '../utils/authorization.js';
 import { sendSuccess } from '../utils/response.js';
 import {
   getMyStudioGalleries, getMyStudioGallery, replaceMyStudioGallerySelections,
-  submitMyStudioGallerySelections,
+  submitMyStudioGallerySelections, getMyStudioGalleryDraft,
 } from '../services/studio-gallery.service.js';
 import { replaceStudioGallerySelectionsSchema } from '../validators/studio-gallery.validator.js';
 
@@ -18,6 +18,9 @@ export async function listMyStudioGalleries(req: MaybeAuthenticatedRequest, res:
 }
 export async function getMyStudioGalleryDetails(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Studio gallery retrieved', await getMyStudioGallery(customerId(req), req.params['id'] as string)); } catch (error) { next(error); }
+}
+export async function getMyStudioGalleryDraftSelection(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
+  try { sendSuccess(res, 'Studio gallery draft selection retrieved', await getMyStudioGalleryDraft(customerId(req), req.params['id'] as string)); } catch (error) { next(error); }
 }
 export async function replaceMyStudioGalleryPhotoSelections(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {

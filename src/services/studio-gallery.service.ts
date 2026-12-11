@@ -3,6 +3,7 @@ import {
   deleteStudioGalleryEdit, deleteStudioGalleryPhoto, findStudioGallery,
   findCustomerStudioGallery, listCustomerStudioGalleries, listStudioGalleries,
   replaceCustomerStudioGallerySelections, submitCustomerStudioGallerySelections,
+  findCustomerStudioGalleryDraft,
   updateStudioGallery, updateStudioGalleryEdit,
 } from '../repositories/studio-gallery.repository.js';
 import { AppError } from '../utils/AppError.js';
@@ -21,6 +22,13 @@ function galleryError(error: unknown): never {
 }
 export const getManagedStudioGalleries = (filters: StudioGalleryFilters) => listStudioGalleries(filters);
 export const getMyStudioGalleries = (customerId: string) => listCustomerStudioGalleries(customerId);
+export async function getMyStudioGalleryDraft(customerId: string, id: string) {
+  try {
+    const draft = await findCustomerStudioGalleryDraft(id, customerId);
+    if (!draft) throw AppError.notFound('Studio gallery not found');
+    return draft;
+  } catch (error) { return galleryError(error); }
+}
 export async function getMyStudioGallery(customerId: string, id: string) {
   try {
     const gallery = await findCustomerStudioGallery(id, customerId);

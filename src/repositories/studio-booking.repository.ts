@@ -31,6 +31,8 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_a
   b.pricing_option_id, b.pricing_package_id, b.pricing_addon_ids,
   b.shoot_cost_snapshot, b.initial_deposit_required, b.included_photo_allowance_snapshot,
   b.additional_photo_count, b.additional_photo_rate_snapshot, b.additional_photo_charges,
+  (SELECT pp.included_soft_copy_count FROM studio_pricing_packages pp WHERE pp.id = b.pricing_package_id) AS package_included_photo_count,
+  (SELECT value FROM settings WHERE key = 'additionalPhotoRate') AS configured_additional_photo_rate,
   b.email AS booking_email, b.phone_number AS booking_phone_number,
   b.makeup_start_date, b.makeup_start_time, b.makeup_end_date, b.makeup_end_time, b.created_at, b.updated_at,
   p.full_name AS customer_full_name, p.email AS customer_email, p.phone AS customer_phone,
@@ -87,6 +89,11 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_a
 function dateString(value: unknown): string { return String(value).slice(0, 10); }
 function dateTime(value: unknown): string | null { return value ? new Date(value as string | Date).toISOString() : null; }
 function nullableNumber(value: unknown): number | null { return value === null || value === undefined ? null : Number(value); }
+function nonNegativeNumberOr(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || String(value).trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
 function mapBooking(row: Record<string, unknown>): StudioBooking {
   const hasDate = row['detail_date_id'] !== null && row['detail_date_id'] !== undefined;
   const hasSlot = row['detail_slot_id'] !== null && row['detail_slot_id'] !== undefined;
@@ -94,6 +101,12 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   const inspirationRows = (row['inspirations'] as Record<string, unknown>[] | null) ?? [];
   const moodRows = (row['moods'] as Record<string, unknown>[] | null) ?? [];
   const items = Array.isArray(row['items']) ? row['items'] as StudioBookingItem[] : [];
+  const includedPhotoAllowance = nonNegativeNumberOr(
+    row['package_included_photo_count'], Number(row['included_photo_allowance_snapshot'] ?? 0),
+  );
+  const additionalPhotoRate = nonNegativeNumberOr(
+    row['configured_additional_photo_rate'], Number(row['additional_photo_rate_snapshot'] ?? env.studioAdditionalPhotoRate),
+  );
   const serviceSnapshot = items.find((item) => item.itemType === 'studio_service');
   const payments = ((row['payments'] as Record<string, unknown>[] | null) ?? []).map((payment) => ({
     id: payment['id'] as string,
@@ -119,9 +132,9 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   const financialSummary = row['booking_total'] === null ? null : calculateStudioBookingFinancialSummary({
     shootCost: Number(row['shoot_cost_snapshot'] ?? row['booking_total']),
     initialDepositRequired: nullableNumber(row['initial_deposit_required']),
-    includedPhotoAllowance: Number(row['included_photo_allowance_snapshot'] ?? 0),
+    includedPhotoAllowance,
     additionalPhotoCount: Number(row['additional_photo_count'] ?? 0),
-    additionalPhotoRate: Number(row['additional_photo_rate_snapshot'] ?? 3000),
+    additionalPhotoRate,
     additionalPhotoCharges: nullableNumber(row['additional_photo_charges']),
     totalPaidApproved: Number(row['paid_total'] ?? 0),
     paidShoot: Number(row['paid_shoot'] ?? 0),

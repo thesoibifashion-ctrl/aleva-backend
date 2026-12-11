@@ -2,16 +2,30 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
+import { env } from '../config/env.js';
 import { enqueueStudioNotification } from './studio-integrations.repository.js';
+import { calculateStudioBookingFinancialSummary, type StudioBookingFinancialSummary } from '../utils/studio-booking-finance.js';
 import type {
   CreateStudioBookingGalleryInput, CreateStudioGalleryEditInput, CreateStudioGalleryPhotoInput,
   CustomerStudioGallerySelectionInput, StudioBookingGallery, StudioBookingGallerySummary, StudioGalleryEdit, StudioGalleryFilters,
-  StudioGalleryPhoto, UpdateStudioBookingGalleryInput, UpdateStudioGalleryEditInput,
+  CustomerStudioGalleryDraftSelection, StudioGalleryPhoto, UpdateStudioBookingGalleryInput, UpdateStudioGalleryEditInput,
 } from '../types/studio-gallery.types.js';
 
-const gallerySummarySelect = `SELECT g.id, g.booking_id, g.title, g.status, g.selection_submitted_at, g.created_at, g.updated_at,
+const gallerySummarySelect = `SELECT g.id, g.booking_id, g.title, g.status, g.selection_submitted_at, g.draft_selection_saved_at, g.created_at, g.updated_at,
   b.booking_date, p.id AS customer_id, p.full_name AS customer_name, p.email AS customer_email,
   p.phone AS customer_phone, s.id AS service_id, s.name AS service_name, s.slug AS service_slug,
+  COALESCE(pp.included_soft_copy_count, b.included_photo_allowance_snapshot, 0) AS included_photo_allowance,
+  (SELECT value FROM settings WHERE key = 'additionalPhotoRate') AS configured_additional_photo_rate,
+  b.additional_photo_rate_snapshot, b.booking_total, b.shoot_cost_snapshot, b.initial_deposit_required,
+  b.included_photo_allowance_snapshot, b.additional_photo_count, b.additional_photo_charges,
+  COALESCE((SELECT SUM(COALESCE(sp.actual_amount, sp.amount)) FROM studio_booking_payments sp
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid'), 0) AS paid_total,
+  COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
+    JOIN studio_booking_payments sp ON sp.id = a.payment_id
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid' AND a.component = 'shoot'), 0) AS paid_shoot,
+  COALESCE((SELECT SUM(a.amount) FROM studio_booking_payment_allocations a
+    JOIN studio_booking_payments sp ON sp.id = a.payment_id
+    WHERE sp.booking_id = b.id AND sp.payment_status = 'paid' AND a.component = 'additional_photos'), 0) AS paid_additional_photos,
   b.booked_start_time, b.booked_end_time,
   (SELECT COUNT(*)::int FROM studio_gallery_photos op WHERE op.gallery_id = g.id) AS original_photo_count,
   (SELECT COUNT(*)::int FROM studio_gallery_edits ep WHERE ep.gallery_id = g.id) AS edited_photo_count,
@@ -22,11 +36,35 @@ const gallerySummarySelect = `SELECT g.id, g.booking_id, g.title, g.status, g.se
   FROM studio_booking_galleries g
   JOIN studio_bookings b ON b.id = g.booking_id AND b.submitted_at IS NOT NULL
   JOIN profiles p ON p.id = b.customer_id
-  LEFT JOIN studio_services s ON s.id = b.service_id`;
+  LEFT JOIN studio_services s ON s.id = b.service_id
+  LEFT JOIN studio_pricing_packages pp ON pp.id = b.pricing_package_id`;
 function dateString(value: unknown): string { return String(value).slice(0, 10); }
 function timestamp(value: unknown): string { return new Date(value as string | Date).toISOString(); }
-function summary(row: Record<string, unknown>): StudioBookingGallerySummary {
-  return {
+function nonNegativeNumberOr(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || String(value).trim() === '') return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+function financialSummary(row: Record<string, unknown>): StudioBookingFinancialSummary | null {
+  if (row['booking_total'] === null || row['booking_total'] === undefined) return null;
+  return calculateStudioBookingFinancialSummary({
+    shootCost: Number(row['shoot_cost_snapshot'] ?? row['booking_total']),
+    initialDepositRequired: row['initial_deposit_required'] === null ? null : Number(row['initial_deposit_required']),
+    includedPhotoAllowance: nonNegativeNumberOr(row['included_photo_allowance'], Number(row['included_photo_allowance_snapshot'] ?? 0)),
+    additionalPhotoCount: Number(row['additional_photo_count'] ?? 0),
+    additionalPhotoRate: nonNegativeNumberOr(row['configured_additional_photo_rate'],
+      nonNegativeNumberOr(row['additional_photo_rate_snapshot'], env.studioAdditionalPhotoRate)),
+    additionalPhotoCharges: row['additional_photo_charges'] === null ? null : Number(row['additional_photo_charges']),
+    totalPaidApproved: Number(row['paid_total'] ?? 0),
+    paidShoot: Number(row['paid_shoot'] ?? 0),
+    paidAdditionalPhotos: Number(row['paid_additional_photos'] ?? 0),
+  });
+}
+function summary(
+  row: Record<string, unknown>,
+  customerFinancialSummary?: StudioBookingFinancialSummary | null,
+): StudioBookingGallerySummary {
+  const result: StudioBookingGallerySummary = {
     id: row['id'] as string, bookingId: row['booking_id'] as string,
     status: row['status'] as StudioBookingGallerySummary['status'], title: (row['title'] as string | null) ?? null,
     selectionSubmittedAt: row['selection_submitted_at'] ? timestamp(row['selection_submitted_at']) : null,
@@ -36,8 +74,12 @@ function summary(row: Record<string, unknown>): StudioBookingGallerySummary {
     originalPhotoCount: Number(row['original_photo_count']), editedPhotoCount: Number(row['edited_photo_count']),
     isEdited: Number(row['edited_photo_count']) > 0,
     originalPreview: row['original_preview_image_url'] ? { imageUrl: row['original_preview_image_url'] as string } : null,
-    editedPreview: row['edited_preview_image_url'] ? { imageUrl: row['edited_preview_image_url'] as string } : null,
+    editedPreview: customerFinancialSummary !== undefined && customerFinancialSummary?.totalOutstanding !== 0
+      ? null
+      : row['edited_preview_image_url'] ? { imageUrl: row['edited_preview_image_url'] as string } : null,
   };
+  if (customerFinancialSummary !== undefined) result.financialSummary = customerFinancialSummary;
+  return result;
 }
 function photo(row: Record<string, unknown>): StudioGalleryPhoto {
   return {
@@ -64,21 +106,39 @@ async function findDetail(client: PoolClient | typeof pool, id: string, customer
   const result = await client.query(`${gallerySummarySelect} WHERE g.id = $1 ${customerId ? "AND b.customer_id = $2 AND g.status = 'available'" : ''}`, customerId ? [id, customerId] : [id]);
   if (!result.rows[0]) return null;
   const row = result.rows[0] as Record<string, unknown>;
-  const [photoResult, editResult] = await Promise.all([
+  const bookingFinancialSummary = customerId ? financialSummary(row) : undefined;
+  const canViewEditedPhotos = !customerId || bookingFinancialSummary?.totalOutstanding === 0;
+  const [photoResult, editResult, draftResult] = await Promise.all([
     client.query(`SELECT op.id, op.image_url, op.image_public_id, op.caption, op.sort_order, op.created_at, op.updated_at,
-      EXISTS (SELECT 1 FROM studio_gallery_photo_selections sel WHERE sel.gallery_id = op.gallery_id AND sel.original_photo_id = op.id) AS is_selected
-      FROM studio_gallery_photos op WHERE op.gallery_id = $1 ORDER BY op.sort_order, op.created_at`, [id]),
-    client.query(`SELECT id, original_photo_id, image_url, image_public_id, caption, created_at, updated_at
-      FROM studio_gallery_edits WHERE gallery_id = $1 ORDER BY created_at`, [id]),
+      (g.selection_submitted_at IS NOT NULL AND EXISTS (
+        SELECT 1 FROM studio_gallery_photo_selections sel WHERE sel.gallery_id = op.gallery_id AND sel.original_photo_id = op.id
+      )) AS is_selected
+      FROM studio_gallery_photos op JOIN studio_booking_galleries g ON g.id = op.gallery_id
+      WHERE op.gallery_id = $1 ORDER BY op.sort_order, op.created_at`, [id]),
+    canViewEditedPhotos
+      ? client.query(`SELECT id, original_photo_id, image_url, image_public_id, caption, created_at, updated_at
+        FROM studio_gallery_edits WHERE gallery_id = $1 ORDER BY created_at`, [id])
+      : Promise.resolve({ rows: [] }),
+    customerId ? client.query(`SELECT original_photo_id FROM studio_gallery_photo_drafts
+      WHERE gallery_id = $1 ORDER BY created_at, original_photo_id`, [id]) : Promise.resolve({ rows: [] }),
   ]);
-  return {
-    ...summary(row),
+  const gallery: StudioBookingGallery = {
+    ...summary(row, bookingFinancialSummary),
     customer: { id: row['customer_id'] as string, fullName: row['customer_name'] as string, email: row['customer_email'] as string, phone: (row['customer_phone'] as string | null) ?? null },
     service: row['service_id'] ? { id: row['service_id'] as string, name: row['service_name'] as string, slug: row['service_slug'] as string } : null,
     bookingTime: { startTime: String(row['booked_start_time']).slice(0, 5), endTime: String(row['booked_end_time']).slice(0, 5) },
+    includedPhotoAllowance: nonNegativeNumberOr(row['included_photo_allowance'], 0),
+    additionalPhotoRate: nonNegativeNumberOr(row['configured_additional_photo_rate'],
+      nonNegativeNumberOr(row['additional_photo_rate_snapshot'], env.studioAdditionalPhotoRate)),
     originalPhotos: (photoResult.rows as Record<string, unknown>[]).map(photo),
-    editedPhotos: (editResult.rows as Record<string, unknown>[]).map(edit),
   };
+  if (canViewEditedPhotos) gallery.editedPhotos = (editResult.rows as Record<string, unknown>[]).map(edit);
+  if (customerId) gallery.draftSelection = {
+    galleryId: id,
+    photoIds: (draftResult.rows as Record<string, unknown>[]).map((item) => item['original_photo_id'] as string),
+    updatedAt: row['draft_selection_saved_at'] ? timestamp(row['draft_selection_saved_at']) : null,
+  };
+  return gallery;
 }
 export async function listStudioGalleries(filters: StudioGalleryFilters): Promise<StudioBookingGallerySummary[]> {
   const clauses: string[] = []; const values: unknown[] = [];
@@ -91,17 +151,31 @@ export async function listStudioGalleries(filters: StudioGalleryFilters): Promis
   }
   const result = await pool.query(`${gallerySummarySelect} ${clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''}
     ORDER BY b.booking_date DESC, g.created_at DESC`, values);
-  return (result.rows as Record<string, unknown>[]).map(summary);
+  return (result.rows as Record<string, unknown>[]).map((row) => summary(row));
 }
 export async function findStudioGallery(id: string): Promise<StudioBookingGallery | null> { return findDetail(pool, id); }
 export async function listCustomerStudioGalleries(customerId: string): Promise<StudioBookingGallerySummary[]> {
   const result = await pool.query(`${gallerySummarySelect}
     WHERE b.customer_id = $1 AND g.status = 'available'
     ORDER BY b.booking_date DESC, g.created_at DESC`, [customerId]);
-  return (result.rows as Record<string, unknown>[]).map(summary);
+  return (result.rows as Record<string, unknown>[]).map((row) => summary(row, financialSummary(row)));
 }
 export async function findCustomerStudioGallery(id: string, customerId: string): Promise<StudioBookingGallery | null> {
   return findDetail(pool, id, customerId);
+}
+export async function findCustomerStudioGalleryDraft(id: string, customerId: string): Promise<CustomerStudioGalleryDraftSelection | null> {
+  const result = await pool.query(`SELECT g.id, g.draft_selection_saved_at, d.original_photo_id
+    FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
+    LEFT JOIN studio_gallery_photo_drafts d ON d.gallery_id = g.id
+    WHERE g.id = $1 AND b.customer_id = $2 AND g.status = 'available'
+    ORDER BY d.created_at, d.original_photo_id`, [id, customerId]);
+  if (!result.rows[0]) return null;
+  const row = result.rows[0] as Record<string, unknown>;
+  return {
+    galleryId: id,
+    photoIds: (result.rows as Record<string, unknown>[]).flatMap((item) => item['original_photo_id'] ? [item['original_photo_id'] as string] : []),
+    updatedAt: row['draft_selection_saved_at'] ? timestamp(row['draft_selection_saved_at']) : null,
+  };
 }
 export async function replaceCustomerStudioGallerySelections(id: string, customerId: string, input: CustomerStudioGallerySelectionInput): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
@@ -117,17 +191,17 @@ export async function replaceCustomerStudioGallerySelections(id: string, custome
       const photos = await client.query('SELECT id FROM studio_gallery_photos WHERE gallery_id = $1 AND id = ANY($2::uuid[])', [id, uniqueIds]);
       if (photos.rows.length !== uniqueIds.length) throw AppError.badRequest('Every selected photograph must belong to this gallery');
     }
-    await client.query('DELETE FROM studio_gallery_photo_selections WHERE gallery_id = $1', [id]);
+    await client.query('DELETE FROM studio_gallery_photo_drafts WHERE gallery_id = $1', [id]);
     for (const photoId of uniqueIds) {
-      await client.query('INSERT INTO studio_gallery_photo_selections (gallery_id, original_photo_id) VALUES ($1, $2)', [id, photoId]);
+      await client.query('INSERT INTO studio_gallery_photo_drafts (gallery_id, original_photo_id) VALUES ($1, $2)', [id, photoId]);
     }
-    await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [id]);
+    await client.query('UPDATE studio_booking_galleries SET draft_selection_saved_at = now(), updated_at = now() WHERE id = $1', [id]);
     return findDetail(client, id, customerId);
   });
 }
 export async function submitCustomerStudioGallerySelections(id: string, customerId: string): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const gallery = await client.query(`SELECT g.id, g.booking_id, g.status, g.selection_submitted_at
+    const gallery = await client.query(`SELECT g.id, g.booking_id, g.status, g.selection_submitted_at, g.draft_selection_saved_at
       FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
       WHERE g.id = $1 AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
     if (!gallery.rows[0] || (gallery.rows[0] as Record<string, unknown>)['status'] !== 'available') return null;
@@ -139,6 +213,21 @@ export async function submitCustomerStudioGallerySelections(id: string, customer
       FROM studio_bookings WHERE id = $1 FOR UPDATE`, [bookingId]);
     const booking = bookingResult.rows[0] as Record<string, unknown> | undefined;
     if (!booking) return null;
+    const draftWasSaved = Boolean(galleryRow['draft_selection_saved_at']);
+    const currentSelectionResult = await client.query(draftWasSaved
+      ? 'SELECT original_photo_id FROM studio_gallery_photo_drafts WHERE gallery_id = $1 ORDER BY created_at, original_photo_id'
+      : 'SELECT original_photo_id FROM studio_gallery_photo_selections WHERE gallery_id = $1 ORDER BY selected_at, original_photo_id', [id]);
+    const selectedIds = (currentSelectionResult.rows as { original_photo_id: string }[]).map((row) => row.original_photo_id);
+    if (selectedIds.length) {
+      const validPhotos = await client.query('SELECT id FROM studio_gallery_photos WHERE gallery_id = $1 AND id = ANY($2::uuid[])', [id, selectedIds]);
+      if (validPhotos.rows.length !== selectedIds.length) throw AppError.badRequest('Every selected photograph must belong to this gallery');
+    }
+    if (draftWasSaved) {
+      await client.query('DELETE FROM studio_gallery_photo_selections WHERE gallery_id = $1', [id]);
+      for (const photoId of selectedIds) {
+        await client.query('INSERT INTO studio_gallery_photo_selections (gallery_id, original_photo_id) VALUES ($1, $2)', [id, photoId]);
+      }
+    }
     const selectedResult = await client.query('SELECT COUNT(*)::int AS count FROM studio_gallery_photo_selections WHERE gallery_id = $1', [id]);
     const selectedCount = Number((selectedResult.rows[0] as { count: number }).count);
     const extraCount = Math.max(0, selectedCount - Number(booking['included_photo_allowance_snapshot']));

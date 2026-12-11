@@ -20,8 +20,15 @@ const booleanSettingKeys = new Set([
 ]);
 const emailSettingKeys = new Set(['notification_email']);
 
-function validateSettingValue(key: string, value: string | boolean | null | undefined): string | null | undefined {
+export function validateSettingValue(key: string, value: string | boolean | null | undefined): string | null | undefined {
   if (value === undefined) return undefined;
+  if (key === 'additionalPhotoRate') {
+    const amount = typeof value === 'string' ? value.trim() : '';
+    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount) || !Number.isFinite(Number(amount))) {
+      throw AppError.badRequest('additionalPhotoRate must be a non-negative monetary amount with at most two decimal places');
+    }
+    return amount;
+  }
   if (booleanSettingKeys.has(key)) {
     if (typeof value === 'boolean') return String(value);
     if (value === 'true' || value === 'false') return value;
@@ -57,6 +64,18 @@ export async function getPhotographyDepositPercentage(_req: Request, res: Respon
     const value = Number(setting.value);
     if (!Number.isFinite(value) || value <= 0 || value > 100) throw new AppError('Photography deposit percentage setting is invalid');
     sendSuccess(res, 'Photography deposit percentage retrieved', { key: setting.key, value });
+  } catch (err) { next(err); }
+}
+
+export async function getAdditionalPhotoRate(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const setting = await findSettingByKey('additionalPhotoRate');
+    if (!setting || setting.value === null || setting.value.trim() === '') {
+      throw AppError.notFound('Additional photo rate setting is not initialized');
+    }
+    const value = Number(setting.value);
+    if (!Number.isFinite(value) || value < 0) throw new AppError('Additional photo rate setting is invalid');
+    sendSuccess(res, 'Additional photo rate retrieved', { key: setting.key, value });
   } catch (err) { next(err); }
 }
 
