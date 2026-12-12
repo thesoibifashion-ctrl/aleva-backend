@@ -331,7 +331,7 @@ async function createBookingCatalogSnapshot(
   const inspirationRows = await loadActiveServiceInspirations(client, serviceId, inspirationIds);
   const moodRows = await loadActiveServiceMoods(client, serviceId, moodIds);
   const makeupResult = makeupServiceIds.length ? await client.query(`SELECT id, name, description, slug, starting_price, duration_minutes, images
-    FROM makeup_services WHERE id = ANY($1::uuid[]) AND is_active = true ORDER BY id FOR SHARE`, [makeupServiceIds]) : { rows: [] };
+    FROM shared_services WHERE id = ANY($1::uuid[]) AND service_type = 'makeup' AND is_active = true ORDER BY id FOR SHARE`, [makeupServiceIds]) : { rows: [] };
   if (makeupResult.rows.length !== makeupServiceIds.length) {
     throw AppError.badRequest('One or more selected Makeup services are inactive or do not exist');
   }

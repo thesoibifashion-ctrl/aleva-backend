@@ -9,6 +9,7 @@ import { buildCartSubmissionEmail } from '../utils/cartSubmissionEmail.js';
 import { buildCustomerPaymentEmail } from '../utils/customerEmails.js';
 import type { CartHistoryItem } from '../types/cart.types.js';
 import { handleStudioPaystackWebhook } from './studio-paystack.service.js';
+import { handleSharedServicePaystackWebhook } from './shared-service-paystack.service.js';
 
 const PAYSTACK_BASE = 'https://api.paystack.co';
 const PAYSTACK_TIMEOUT_MS = 15_000;
@@ -591,6 +592,10 @@ export async function handlePaystackWebhook(event: string, data: Record<string, 
   if (!reference) return;
   if (reference.startsWith('ALEVA-STUDIO-')) {
     await handleStudioPaystackWebhook(event, data);
+    return;
+  }
+  if (reference.startsWith('ALEVA-SERVICE-PAY-')) {
+    await handleSharedServicePaystackWebhook(event, data);
     return;
   }
   if (event !== 'charge.success') return;

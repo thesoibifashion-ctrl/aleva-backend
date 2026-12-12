@@ -8,6 +8,7 @@ import {
   initializeStudioPayment,
   verifyStudioPayment,
 } from '../controllers/paystack.controller.js';
+import { verifyMySharedPaystack } from '../controllers/shared-service-booking.controller.js';
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.post('/studio/bookings/:id/initialize', requireAuth, requireRole('custome
 // Verify: public — frontend calls this after Paystack redirects back.
 router.get('/verify/:reference', verifyPayment);
 router.get('/studio/verify/:reference', verifyStudioPayment);
+router.get('/service-bookings/verify/:reference', verifyMySharedPaystack);
 
 export default router;

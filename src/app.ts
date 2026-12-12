@@ -47,6 +47,10 @@ import studioRoutes from './routes/studio.routes.js';
 import adminStudioRoutes from './routes/admin-studio.routes.js';
 import makeupRoutes from './routes/makeup.routes.js';
 import adminMakeupRoutes from './routes/admin-makeup.routes.js';
+import sharedServiceRoutes from './routes/shared-service.routes.js';
+import adminSharedServiceRoutes from './routes/admin-shared-service.routes.js';
+import sharedServiceBookingRoutes from './routes/shared-service-booking.routes.js';
+import adminSharedServiceBookingRoutes from './routes/admin-shared-service-booking.routes.js';
 const openapi = JSON.parse(readFileSync(new URL('./config/openapi.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const app = express();
 
@@ -130,6 +134,10 @@ app.use('/api/studio', studioRoutes);
 app.use('/api/admin/studio', adminStudioRoutes);
 app.use('/api/makeup', makeupRoutes);
 app.use('/api/admin/makeup', adminMakeupRoutes);
+app.use('/api/services', sharedServiceRoutes);
+app.use('/api/admin/services', adminSharedServiceRoutes);
+app.use('/api/service-bookings', sharedServiceBookingRoutes);
+app.use('/api/admin/service-bookings', adminSharedServiceBookingRoutes);
 
 // ─── Error Handling ───────────────────────────────────────────────────────────
 app.use(notFound);

@@ -21,25 +21,25 @@ function map(row: Record<string, unknown>): MakeupService {
 }
 
 export async function listMakeup(activeOnly = false): Promise<MakeupService[]> {
-  const result = await pool.query(`SELECT ${fields} FROM makeup_services
-    ${activeOnly ? 'WHERE is_active = true' : ''} ORDER BY sort_order ASC, name ASC`);
+  const result = await pool.query(`SELECT ${fields} FROM shared_services
+    WHERE service_type = 'makeup' ${activeOnly ? 'AND is_active = true' : ''} ORDER BY sort_order ASC, name ASC`);
   return (result.rows as Record<string, unknown>[]).map(map);
 }
 
 export async function findMakeupById(id: string): Promise<MakeupService | null> {
-  const result = await pool.query(`SELECT ${fields} FROM makeup_services WHERE id = $1`, [id]);
+  const result = await pool.query(`SELECT ${fields} FROM shared_services WHERE id = $1 AND service_type = 'makeup'`, [id]);
   return result.rows[0] ? map(result.rows[0] as Record<string, unknown>) : null;
 }
 
 export async function findActiveMakeupBySlug(slug: string): Promise<MakeupService | null> {
-  const result = await pool.query(`SELECT ${fields} FROM makeup_services WHERE slug = $1 AND is_active = true`, [slug]);
+  const result = await pool.query(`SELECT ${fields} FROM shared_services WHERE slug = $1 AND service_type = 'makeup' AND is_active = true`, [slug]);
   return result.rows[0] ? map(result.rows[0] as Record<string, unknown>) : null;
 }
 
 export async function createMakeup(input: CreateMakeupInput, slug: string): Promise<MakeupService> {
-  const result = await pool.query(`INSERT INTO makeup_services
-    (name, slug, description, starting_price, duration_minutes, images, is_active, sort_order)
-    VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8) RETURNING ${fields}`,
+  const result = await pool.query(`INSERT INTO shared_services
+    (service_type, name, slug, description, starting_price, duration_minutes, images, is_active, sort_order)
+    VALUES ('makeup', $1, $2, $3, $4, $5, $6::jsonb, $7, $8) RETURNING ${fields}`,
   [input.name, slug, input.description ?? null, input.startingPrice ?? null, input.durationMinutes ?? null,
     JSON.stringify(input.images ?? []), input.isActive ?? true, input.sortOrder ?? 0]);
   return map(result.rows[0] as Record<string, unknown>);
@@ -61,12 +61,12 @@ export async function updateMakeup(id: string, input: UpdateMakeupInput, slug?: 
   }
   if (slug !== undefined) { values.push(slug); updates.push(`slug = $${values.length}`); }
   values.push(id);
-  const result = await pool.query(`UPDATE makeup_services SET ${updates.join(', ')}
-    WHERE id = $${values.length} RETURNING ${fields}`, values);
+  const result = await pool.query(`UPDATE shared_services SET ${updates.join(', ')}
+    WHERE id = $${values.length} AND service_type = 'makeup' RETURNING ${fields}`, values);
   return result.rows[0] ? map(result.rows[0] as Record<string, unknown>) : null;
 }
 
 export async function deleteMakeup(id: string): Promise<boolean> {
-  const result = await pool.query('DELETE FROM makeup_services WHERE id = $1 RETURNING id', [id]);
+  const result = await pool.query("UPDATE shared_services SET is_active = false WHERE id = $1 AND service_type = 'makeup' RETURNING id", [id]);
   return result.rows.length > 0;
 }
