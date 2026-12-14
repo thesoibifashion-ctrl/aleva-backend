@@ -6,8 +6,10 @@ import { createSharedServiceBookingSchemaForType } from '../src/validators/share
 
 const migration = await readFile(new URL('../src/database/migrations/052_shared_service_catalog_and_availability.sql', import.meta.url), 'utf8');
 const bookingMigration = await readFile(new URL('../src/database/migrations/053_shared_service_bookings_and_payments.sql', import.meta.url), 'utf8');
+const slotOptionalMigration = await readFile(new URL('../src/database/migrations/054_shared_service_bookings_without_required_slots.sql', import.meta.url), 'utf8');
 const bookingRepository = await readFile(new URL('../src/repositories/shared-service-booking.repository.ts', import.meta.url), 'utf8');
 const availabilityRepository = await readFile(new URL('../src/repositories/shared-service-availability.repository.ts', import.meta.url), 'utf8');
+const availabilityService = await readFile(new URL('../src/services/shared-service-availability.service.ts', import.meta.url), 'utf8');
 const makeupRepository = await readFile(new URL('../src/repositories/makeup.repository.ts', import.meta.url), 'utf8');
 const adminMakeupRoutes = await readFile(new URL('../src/routes/admin-makeup.routes.ts', import.meta.url), 'utf8');
 const serviceRoutes = await readFile(new URL('../src/routes/shared-service.routes.ts', import.meta.url), 'utf8');
@@ -67,7 +69,16 @@ test('all service types accept only their own booking inputs and no client price
   assert.equal(createSharedServiceBookingSchemaForType('videography').safeParse({ ...base, durationHours: 2 }).success, true);
   assert.equal(createSharedServiceBookingSchemaForType('rentals').safeParse({ ...base, bookingDate: '2026-12-20', startTime: '10:00', endTime: '12:30', rentalQuantity: 3 }).success, true);
   assert.equal(createSharedServiceBookingSchemaForType('rentals').safeParse({ ...base, bookingDate: '2026-12-20', startTime: '12:30', endTime: '10:00', rentalQuantity: 3 }).success, false);
-  assert.match(bookingRepository, /rental\.bookingDate !== bookingDate/);
+  assert.equal(createSharedServiceBookingSchemaForType('makeup').safeParse({ serviceId: base.serviceId, bookingDate: '2026-12-20', startTime: '10:00', numberOfPeople: 2 }).success, true);
+  assert.equal(createSharedServiceBookingSchemaForType('videography').safeParse({ serviceId: base.serviceId, bookingDate: '2026-12-20', startTime: '10:00', durationHours: 2 }).success, true);
+  assert.equal(createSharedServiceBookingSchemaForType('rentals').safeParse({ serviceId: base.serviceId, bookingDate: '2026-12-20', startTime: '10:00', endTime: '12:30', rentalQuantity: 3 }).success, true);
+  assert.equal(createSharedServiceBookingSchemaForType('makeup').safeParse({ serviceId: base.serviceId, numberOfPeople: 2 }).success, false);
+  assert.match(slotOptionalMigration, /ALTER COLUMN availability_slot_id DROP NOT NULL/);
+  assert.match(slotOptionalMigration, /ALTER COLUMN availability_date_id DROP NOT NULL/);
+  assert.match(bookingRepository, /throw AppError\.conflict\('The selected date is blocked for this service'\)/);
+  assert.match(bookingRepository, /bookingDate < studioNow\.date/);
+  assert.match(bookingRepository, /start_time < \$5::time AND end_time > \$4::time/);
+  assert.match(availabilityService, /status: 'all'/);
 });
 
 test('shared service deposits use the stored Photography percentage; paid amounts alone reduce balance', () => {

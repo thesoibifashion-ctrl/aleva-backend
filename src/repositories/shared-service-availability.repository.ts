@@ -53,7 +53,8 @@ export async function listSharedServiceAvailability(
       to_char(d.availability_date, 'YYYY-MM-DD') AS availability_date, d.is_open AS date_is_open, d.notes,
       a.id AS slot_id, a.start_time, a.end_time, a.capacity, a.is_open AS slot_is_open,
       s.available_quantity,
-      (SELECT COUNT(*)::int FROM service_bookings b WHERE b.availability_slot_id = a.id
+      (SELECT COUNT(*)::int FROM service_bookings b WHERE b.service_id = d.service_id
+        AND b.service_type = d.service_type AND b.booking_date = d.availability_date
         AND b.status <> 'cancelled' AND b.start_time < a.end_time AND b.end_time > a.start_time) AS booked_count,
       (SELECT COALESCE(MAX(occupied_quantity), 0) FROM (
         SELECT SUM(delta) OVER (ORDER BY event_time, event_order ROWS UNBOUNDED PRECEDING) AS occupied_quantity
@@ -79,6 +80,8 @@ export async function listSharedServiceAvailability(
   return mapRows(result.rows as Record<string, unknown>[], type);
 }
 async function upsertDate(client: PoolClient, type: SharedServiceType, serviceId: string, input: SharedServiceAvailabilityDateInput): Promise<Record<string, unknown> | null> {
+  const service = await client.query('SELECT id FROM shared_services WHERE id = $1 AND service_type = $2 FOR UPDATE', [serviceId, type]);
+  if (!service.rows[0]) return null;
   const result = await client.query(`INSERT INTO shared_service_availability_dates(service_id, service_type, availability_date, is_open, notes)
     SELECT id, service_type, $3::date, $4, $5 FROM shared_services WHERE id = $1 AND service_type = $2
     ON CONFLICT(service_id, availability_date) DO UPDATE SET is_open = EXCLUDED.is_open, notes = EXCLUDED.notes
@@ -106,14 +109,18 @@ export async function bulkCreateSharedServiceAvailabilityDates(type: SharedServi
   });
 }
 export async function updateSharedServiceAvailabilityDate(type: SharedServiceType, serviceId: string, dateId: string, input: { isOpen?: boolean; notes?: string | null }): Promise<string | null> {
-  const sets: string[] = []; const values: unknown[] = [];
-  if (input.isOpen !== undefined) { values.push(input.isOpen); sets.push(`is_open = $${values.length}`); }
-  if (input.notes !== undefined) { values.push(input.notes); sets.push(`notes = $${values.length}`); }
-  values.push(type, serviceId, dateId);
-  const result = await pool.query(`UPDATE shared_service_availability_dates SET ${sets.join(', ')}
-    WHERE service_type = $${values.length - 2} AND service_id = $${values.length - 1} AND id = $${values.length}
-    RETURNING to_char(availability_date, 'YYYY-MM-DD') AS date`, values);
-  return (result.rows[0] as { date: string } | undefined)?.date ?? null;
+  return transaction(async (client) => {
+    const service = await client.query('SELECT id FROM shared_services WHERE id = $1 AND service_type = $2 FOR UPDATE', [serviceId, type]);
+    if (!service.rows[0]) return null;
+    const sets: string[] = []; const values: unknown[] = [];
+    if (input.isOpen !== undefined) { values.push(input.isOpen); sets.push(`is_open = $${values.length}`); }
+    if (input.notes !== undefined) { values.push(input.notes); sets.push(`notes = $${values.length}`); }
+    values.push(type, serviceId, dateId);
+    const result = await client.query(`UPDATE shared_service_availability_dates SET ${sets.join(', ')}
+      WHERE service_type = $${values.length - 2} AND service_id = $${values.length - 1} AND id = $${values.length}
+      RETURNING to_char(availability_date, 'YYYY-MM-DD') AS date`, values);
+    return (result.rows[0] as { date: string } | undefined)?.date ?? null;
+  });
 }
 export async function deleteSharedServiceAvailabilityDate(type: SharedServiceType, serviceId: string, dateId: string): Promise<boolean> {
   const result = await pool.query('DELETE FROM shared_service_availability_dates WHERE service_type = $1 AND service_id = $2 AND id = $3 RETURNING id', [type, serviceId, dateId]);

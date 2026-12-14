@@ -5,6 +5,7 @@ import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { calculateStudioDeposit, toMinorUnits, fromMinorUnits, isWithinOutstandingStudioBalance } from '../utils/studio-booking-finance.js';
 import { calculatePeakOverlappingRentalQuantity, calculateSharedServiceFinancialSummary } from '../utils/shared-service-finance.js';
+import { getStudioDateAndTime } from '../utils/studioTime.js';
 import type {
   CreateMakeupBookingInput, CreateRentalBookingInput, CreateVideographyBookingInput,
   SharedServiceBooking, SharedServiceBookingItem, SharedServicePayment,
@@ -19,7 +20,7 @@ function timestamp(value: unknown): string { return new Date(value as string | D
 function addMinutes(value: unknown, duration: number): string {
   const [hh, mm] = time(value).split(':').map(Number);
   const total = (hh ?? 0) * 60 + (mm ?? 0) + duration;
-  if (total > 1439) throw AppError.badRequest('The requested service duration must fit within the selected availability slot');
+  if (total > 1439) throw AppError.badRequest('The requested service duration must fit within the selected date');
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 function minutesBetween(start: string, end: string): number {
@@ -98,44 +99,61 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
     if (!service) throw AppError.badRequest('Selected service is inactive or does not belong to this service type');
     if (service['starting_price'] == null) throw AppError.conflict('The selected service does not have a configured price');
 
-    const slotResult = await client.query(`SELECT a.id AS slot_id, a.availability_date_id, a.availability_date,
+    const slotResult = input.availabilitySlotId ? await client.query(`SELECT a.id AS slot_id, a.availability_date_id, a.availability_date,
         a.start_time, a.end_time, a.capacity, a.is_open AS slot_is_open, d.is_open AS date_is_open
       FROM shared_service_availability_slots a JOIN shared_service_availability_dates d
         ON d.id = a.availability_date_id AND d.service_id = a.service_id AND d.service_type = a.service_type
       WHERE a.id = $1 AND a.service_id = $2 AND a.service_type = $3
-      FOR UPDATE OF a, d`, [input.availabilitySlotId, input.serviceId, type]);
+      FOR UPDATE OF a, d`, [input.availabilitySlotId, input.serviceId, type]) : { rows: [] };
     const slot = slotResult.rows[0] as Record<string, unknown> | undefined;
-    if (!slot || !slot['slot_is_open'] || !slot['date_is_open']) throw AppError.conflict('Selected availability is closed or does not belong to this service');
-    const bookingDate = date(slot['availability_date']);
+    if (input.availabilitySlotId && (!slot || !slot['slot_is_open'] || !slot['date_is_open'])) {
+      throw AppError.conflict('Selected availability is closed or does not belong to this service');
+    }
+    const rental = type === 'rentals' ? input as CreateRentalBookingInput : null;
+    const requestedDate = rental?.bookingDate ?? input.bookingDate;
+    const requestedStart = rental?.startTime ?? input.startTime;
+    const bookingDate = requestedDate ?? (slot ? date(slot['availability_date']) : undefined);
+    const startFromSlot = slot ? time(slot['start_time']) : undefined;
+    const startTime = requestedStart ?? startFromSlot;
+    if (!bookingDate || !startTime) throw AppError.badRequest('bookingDate and startTime are required');
+    if (slot && date(slot['availability_date']) !== bookingDate) throw AppError.badRequest('bookingDate must match the selected availability date');
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1701))', [`${type}:${input.serviceId}:${bookingDate}`]);
 
-    let startTime: string; let endTime: string; let numberOfPeople: number | null = null;
+    const dateResult = await client.query(`SELECT id, is_open FROM shared_service_availability_dates
+      WHERE service_id = $1 AND service_type = $2 AND availability_date = $3::date FOR SHARE`, [input.serviceId, type, bookingDate]);
+    if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) {
+      throw AppError.conflict('The selected date is blocked for this service');
+    }
+    const availabilityDateId = (dateResult.rows[0] as { id: string } | undefined)?.id ?? null;
+    const studioNow = getStudioDateAndTime();
+    if (bookingDate < studioNow.date || (bookingDate === studioNow.date && startTime <= studioNow.time)) {
+      throw AppError.conflict('The selected date and time have passed');
+    }
+
+    let endTime: string; let numberOfPeople: number | null = null;
     let durationHours: number | null = null; let rentalQuantity: number | null = null;
     let quantity: number; let duration = 1;
     if (type === 'makeup') {
       numberOfPeople = (input as CreateMakeupBookingInput).numberOfPeople;
       const durationMinutes = Number(service['duration_minutes']);
       if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) throw AppError.conflict('Makeup service must have a configured duration');
-      startTime = time(slot['start_time']); endTime = addMinutes(slot['start_time'], durationMinutes * numberOfPeople);
+      endTime = addMinutes(startTime, durationMinutes * numberOfPeople);
       quantity = numberOfPeople;
-      if (minutesBetween(startTime, endTime) > minutesBetween(time(slot['start_time']), time(slot['end_time']))) throw AppError.badRequest('Selected Makeup service does not fit in this availability slot');
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Selected Makeup service does not fit in this availability slot');
     } else if (type === 'videography') {
       durationHours = (input as CreateVideographyBookingInput).durationHours;
-      startTime = time(slot['start_time']); endTime = addMinutes(slot['start_time'], durationHours * 60);
+      endTime = addMinutes(startTime, durationHours * 60);
       quantity = durationHours;
-      if (minutesBetween(startTime, endTime) > minutesBetween(time(slot['start_time']), time(slot['end_time']))) throw AppError.badRequest('Selected Videography duration does not fit in this availability slot');
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Selected Videography duration does not fit in this availability slot');
     } else {
-      const rental = input as CreateRentalBookingInput;
-      if (rental.bookingDate !== bookingDate) throw AppError.badRequest('bookingDate must match the selected rental availability date');
-      startTime = rental.startTime; endTime = rental.endTime; rentalQuantity = rental.rentalQuantity;
-      const windowStart = time(slot['start_time']); const windowEnd = time(slot['end_time']);
-      if (startTime < windowStart || endTime > windowEnd) throw AppError.badRequest('Rental time must fit inside the selected availability slot');
+      endTime = rental!.endTime; rentalQuantity = rental!.rentalQuantity;
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Rental time must fit inside the selected availability slot');
       duration = minutesBetween(startTime, endTime) / 60; quantity = rentalQuantity;
       if (duration <= 0) throw AppError.badRequest('Rental duration must be positive');
       const inventory = Number(service['available_quantity']);
       if (rentalQuantity > inventory) throw AppError.badRequest('Rental quantity exceeds available inventory');
     }
-    if (!slot['slot_is_open'] || !slot['date_is_open']) throw AppError.conflict('Selected availability is closed');
+    if (endTime <= startTime) throw AppError.badRequest('endTime must be later than startTime');
 
     const overlapResult = type === 'rentals'
       ? await client.query(`SELECT start_time, end_time, rental_quantity FROM service_bookings
@@ -154,7 +172,13 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
       if (used + rentalQuantity! > Number(service['available_quantity'])) throw AppError.conflict('Rental quantity is no longer available for the selected time range');
     } else {
       const used = Number((overlapResult.rows[0] as { count: number }).count);
-      if (used >= Number(slot['capacity'])) throw AppError.conflict('Selected appointment time is no longer available');
+      const capacityResult = slot ? null : await client.query(`SELECT MIN(capacity)::int AS capacity
+        FROM shared_service_availability_slots WHERE service_id = $1 AND service_type = $2
+          AND availability_date = $3::date AND is_open = true
+          AND start_time <= $4::time AND end_time >= $5::time`, [input.serviceId, type, bookingDate, startTime, endTime]);
+      // Slot capacity defaults to one in the existing schema; use it when no explicit slot was selected/configured.
+      const capacity = slot ? Number(slot['capacity']) : Number((capacityResult?.rows[0] as { capacity: number | null })?.capacity ?? 1);
+      if (used >= capacity) throw AppError.conflict('Selected appointment time is no longer available');
     }
 
     const addonIds = [...new Set(input.addonIds ?? [])];
@@ -186,7 +210,8 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
         booking_date, start_time, end_time, number_of_people, duration_hours, rental_quantity,
         items, booking_total, initial_deposit_required, notes
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::time,$10::time,$11,$12,$13,$14::jsonb,$15,$16,$17)
-      RETURNING id`, [id, reference, customerId, input.serviceId, type, slot['availability_date_id'], input.availabilitySlotId,
+      RETURNING id`, [id, reference, customerId, input.serviceId, type, slot ? slot['availability_date_id'] : availabilityDateId,
+      input.availabilitySlotId ?? null,
       bookingDate, startTime, endTime, numberOfPeople, durationHours, rentalQuantity, JSON.stringify(items), total,
       initialDeposit, input.notes ?? null]);
     if (!inserted.rows[0]) throw new AppError('Could not create service booking');

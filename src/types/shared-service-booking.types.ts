@@ -30,16 +30,17 @@ export interface SharedServiceBooking {
 }
 export type SharedServiceBookingResponse = ApiSuccess<SharedServiceBooking>;
 export type SharedServiceBookingListResponse = ApiSuccess<SharedServiceBooking[]>;
-export interface CreateMakeupBookingInput {
-  serviceId: string; availabilitySlotId: string; numberOfPeople: number;
-  addonIds?: string[]; notes?: string | null;
-}
-export interface CreateVideographyBookingInput {
-  serviceId: string; availabilitySlotId: string; durationHours: number;
-  addonIds?: string[]; notes?: string | null;
-}
+type SharedBookingScheduleInput =
+  | { bookingDate: string; startTime: string; availabilitySlotId?: string }
+  | { availabilitySlotId: string; bookingDate?: string; startTime?: string };
+export type CreateMakeupBookingInput = SharedBookingScheduleInput & {
+  serviceId: string; numberOfPeople: number; addonIds?: string[]; notes?: string | null;
+};
+export type CreateVideographyBookingInput = SharedBookingScheduleInput & {
+  serviceId: string; durationHours: number; addonIds?: string[]; notes?: string | null;
+};
 export interface CreateRentalBookingInput {
-  serviceId: string; availabilitySlotId: string; bookingDate: string; startTime: string; endTime: string;
+  serviceId: string; availabilitySlotId?: string; bookingDate: string; startTime: string; endTime: string;
   rentalQuantity: number; addonIds?: string[]; notes?: string | null;
 }
 export type CreateSharedServiceBookingInput = CreateMakeupBookingInput | CreateVideographyBookingInput | CreateRentalBookingInput;

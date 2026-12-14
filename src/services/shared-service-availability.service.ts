@@ -24,7 +24,8 @@ async function requireService(type: SharedServiceType, serviceId: string): Promi
 }
 export async function getPublicServiceAvailability(type: SharedServiceType, serviceId: string, filter: SharedServiceAvailabilityFilter) {
   await requireService(type, serviceId);
-  try { return await listSharedServiceAvailability(type, serviceId, { ...filter, status: 'open' }, true); }
+  // Closed rows are explicit blackout exceptions; absent dates remain bookable by default.
+  try { return await listSharedServiceAvailability(type, serviceId, { ...filter, status: 'all' }); }
   catch (error) { return handle(error); }
 }
 export async function getAdminServiceAvailability(type: SharedServiceType, serviceId: string, filter: SharedServiceAvailabilityFilter) {

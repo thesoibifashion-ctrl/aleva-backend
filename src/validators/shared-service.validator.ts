@@ -78,16 +78,26 @@ export const updateServiceAvailabilitySlotSchema = z.object(slotShape).strict().
 
 const uuidList = z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids).size === ids.length, 'addonIds must not contain duplicates');
 const commonBooking = {
-  serviceId: z.string().uuid(), availabilitySlotId: z.string().uuid(),
+  serviceId: z.string().uuid(), availabilitySlotId: z.string().uuid().optional(),
+  bookingDate: dateSchema.optional(), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   addonIds: uuidList.optional(), notes: z.string().trim().max(5000).nullable().optional(),
 };
+function hasScheduleOrLegacySlot(value: { availabilitySlotId?: string; bookingDate?: string; startTime?: string }, context: z.RefinementCtx): void {
+  if ((value.bookingDate === undefined) !== (value.startTime === undefined)) {
+    context.addIssue({ code: 'custom', path: ['bookingDate'], message: 'bookingDate and startTime must be supplied together' });
+    return;
+  }
+  if (!value.availabilitySlotId && value.bookingDate === undefined) {
+    context.addIssue({ code: 'custom', path: ['bookingDate'], message: 'bookingDate and startTime are required when availabilitySlotId is not supplied' });
+  }
+}
 export function createSharedServiceBookingSchemaForType(type: 'makeup' | 'videography' | 'rentals') {
   if (type === 'makeup') return z.object({
     ...commonBooking, numberOfPeople: z.number().int().positive().max(1000),
-  }).strict();
+  }).strict().superRefine(hasScheduleOrLegacySlot);
   if (type === 'videography') return z.object({
     ...commonBooking, durationHours: z.number().finite().positive().max(24).multipleOf(0.25),
-  }).strict();
+  }).strict().superRefine(hasScheduleOrLegacySlot);
   return z.object({
     ...commonBooking, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     bookingDate: dateSchema,
