@@ -1,12 +1,14 @@
 import { z } from 'zod';
 
 export const sharedServiceTypeSchema = z.enum(['makeup', 'videography', 'rentals']);
+export const sharedServiceTypeParamSchema = z.object({ type: sharedServiceTypeSchema }).strict();
+export const sharedServiceSlugParamSchema = z.object({ slug: z.string().min(1).max(255) }).strict();
 const sharedServiceFields = {
   name: z.string().trim().min(1).max(255),
-  description: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(10_000).nullable().optional(),
   startingPrice: z.number().finite().min(0).max(9_999_999_999.99).nullable().optional(),
   durationMinutes: z.number().int().positive().max(2_147_483_647).nullable().optional(),
-  images: z.array(z.string().trim().url()).optional(),
+  images: z.array(z.string().trim().url().max(2048)).max(100).optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(2_147_483_647).optional(),
 };
@@ -30,7 +32,7 @@ export function updateSharedServiceSchemaForType(type: 'makeup' | 'videography' 
 }
 const addonFields = {
   name: z.string().trim().min(1).max(255),
-  description: z.string().trim().nullable().optional(),
+  description: z.string().trim().max(10_000).nullable().optional(),
   price: z.number().finite().min(0).max(9_999_999_999.99),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(2_147_483_647).optional(),
@@ -51,68 +53,103 @@ const slotShape = {
 };
 export const availabilityRangeSchema = z.object({
   from: dateSchema, to: dateSchema, status: z.enum(['open', 'closed', 'all']).optional(),
-}).refine((value) => value.from <= value.to, 'from must be on or before to')
+}).strict().refine((value) => value.from <= value.to, { path: ['to'], message: 'Must be on or after from' })
   .refine((value) => Date.parse(`${value.to}T00:00:00.000Z`) - Date.parse(`${value.from}T00:00:00.000Z`) < 366 * 86_400_000,
-    'Availability queries cannot span more than 366 days');
+    { path: ['to'], message: 'Availability queries cannot span more than 366 days' });
 export const createServiceAvailabilityDateSchema = z.object({
-  date: dateSchema, isOpen: z.boolean().optional(), notes: z.string().trim().nullable().optional(),
+  date: dateSchema, isOpen: z.boolean().optional(), notes: z.string().trim().max(5000).nullable().optional(),
 }).strict();
 export const bulkServiceAvailabilityDatesSchema = z.object({
   dates: z.array(z.object({
-    date: dateSchema, isOpen: z.boolean().optional(), notes: z.string().trim().nullable().optional(),
+    date: dateSchema, isOpen: z.boolean().optional(), notes: z.string().trim().max(5000).nullable().optional(),
   }).strict()).min(1).max(366),
 }).strict().superRefine(({ dates }, context) => {
   if (new Set(dates.map((entry) => entry.date)).size !== dates.length) {
-    context.addIssue({ code: 'custom', message: 'Availability dates must be unique' });
+    context.addIssue({ code: 'custom', path: ['dates'], message: 'Availability dates must be unique' });
   }
 });
 export const updateServiceAvailabilityDateSchema = z.object({
-  isOpen: z.boolean().optional(), notes: z.string().trim().nullable().optional(),
+  isOpen: z.boolean().optional(), notes: z.string().trim().max(5000).nullable().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, 'At least one availability field is required');
 export const createServiceAvailabilitySlotSchema = z.object(slotShape).strict()
-  .refine((value) => value.endTime > value.startTime, 'endTime must be later than startTime');
+  .refine((value) => value.endTime > value.startTime,
+    { path: ['endTime'], message: 'Must be later than startTime' });
 export const updateServiceAvailabilitySlotSchema = z.object(slotShape).strict().partial()
   .refine((value) => Object.keys(value).length > 0, 'At least one slot field is required')
   .refine((value) => value.startTime === undefined || value.endTime === undefined || value.endTime > value.startTime,
-    'endTime must be later than startTime');
+    { path: ['endTime'], message: 'Must be later than startTime' });
 
 const uuidList = z.array(z.string().uuid()).max(100).refine((ids) => new Set(ids).size === ids.length, 'addonIds must not contain duplicates');
+const optionalTrimmedString = (max: number) => z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? undefined : value,
+  z.string().trim().max(max).optional(),
+);
+const optionalNullableTrimmedString = (max: number) => z.preprocess(
+  (value) => typeof value === 'string' && value.trim() === '' ? undefined : value,
+  z.string().trim().max(max).nullable().optional(),
+);
+const optionalContactFields = {
+  name: optionalTrimmedString(255),
+  email: z.preprocess(
+    (value) => typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().trim().email().max(255).optional(),
+  ),
+  phone: optionalTrimmedString(50),
+  location: optionalTrimmedString(10_000),
+  specialRequests: optionalNullableTrimmedString(10_000),
+};
 const commonBooking = {
   serviceId: z.string().uuid(), availabilitySlotId: z.string().uuid().optional(),
-  bookingDate: dateSchema.optional(), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
-  addonIds: uuidList.optional(), notes: z.string().trim().max(5000).nullable().optional(),
+  bookingDate: dateSchema, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  addonIds: uuidList.optional(), notes: optionalNullableTrimmedString(5000),
+  ...optionalContactFields,
 };
-function hasScheduleOrLegacySlot(value: { availabilitySlotId?: string; bookingDate?: string; startTime?: string }, context: z.RefinementCtx): void {
-  if ((value.bookingDate === undefined) !== (value.startTime === undefined)) {
-    context.addIssue({ code: 'custom', path: ['bookingDate'], message: 'bookingDate and startTime must be supplied together' });
-    return;
-  }
-  if (!value.availabilitySlotId && value.bookingDate === undefined) {
-    context.addIssue({ code: 'custom', path: ['bookingDate'], message: 'bookingDate and startTime are required when availabilitySlotId is not supplied' });
-  }
-}
 export function createSharedServiceBookingSchemaForType(type: 'makeup' | 'videography' | 'rentals') {
   if (type === 'makeup') return z.object({
     ...commonBooking, numberOfPeople: z.number().int().positive().max(1000),
-  }).strict().superRefine(hasScheduleOrLegacySlot);
+  }).strict();
   if (type === 'videography') return z.object({
     ...commonBooking, durationHours: z.number().finite().positive().max(24).multipleOf(0.25),
-  }).strict().superRefine(hasScheduleOrLegacySlot);
+  }).strict();
   return z.object({
     ...commonBooking, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    bookingDate: dateSchema,
     endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
     rentalQuantity: z.number().int().positive().max(100_000),
-  }).strict().refine((input) => input.endTime > input.startTime, 'endTime must be later than startTime');
+    durationHours: z.number().finite().positive().max(24).optional(),
+  }).strict().refine((input) => input.endTime > input.startTime,
+    { path: ['endTime'], message: 'Must be later than startTime' });
+}
+export function updateSharedServiceBookingSchemaForType(type: 'makeup' | 'videography' | 'rentals') {
+  const updateCommon = {
+    serviceId: z.string().uuid().optional(), availabilitySlotId: z.string().uuid().nullable().optional(),
+    bookingDate: dateSchema.optional(), startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    addonIds: uuidList.optional(), notes: optionalNullableTrimmedString(5000),
+    ...optionalContactFields,
+  };
+  if (type === 'makeup') return z.object({
+    ...updateCommon, numberOfPeople: z.number().int().positive().max(1000).optional(),
+  }).strict().refine((input) => Object.keys(input).length > 0, 'At least one booking field is required');
+  if (type === 'videography') return z.object({
+    ...updateCommon, durationHours: z.number().finite().positive().max(24).multipleOf(0.25).optional(),
+  }).strict().refine((input) => Object.keys(input).length > 0, 'At least one booking field is required');
+  return z.object({
+    ...updateCommon,
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
+    rentalQuantity: z.number().int().positive().max(100_000).optional(),
+    durationHours: z.number().finite().positive().max(24).optional(),
+  }).strict().refine((input) => Object.keys(input).length > 0, 'At least one booking field is required')
+    .refine((input) => input.endTime === undefined || input.startTime === undefined || input.endTime > input.startTime,
+      { path: ['endTime'], message: 'Must be later than startTime' });
 }
 export const sharedServiceTransferSchema = z.object({
-  amount: z.number().finite().positive().multipleOf(0.01).optional(),
-  receiptUrl: z.string().trim().url(), receiptPublicId: z.string().trim().min(1).max(255),
+  amount: z.number().finite().positive().max(9_999_999_999.99).multipleOf(0.01).optional(),
+  receiptUrl: z.string().trim().url().max(2048), receiptPublicId: z.string().trim().min(1).max(255),
 }).strict();
 export const sharedServicePaystackSchema = z.object({
-  amount: z.number().finite().positive().multipleOf(0.01).optional(),
+  amount: z.number().finite().positive().max(9_999_999_999.99).multipleOf(0.01).optional(),
 }).strict();
+export const sharedServicePaystackReferenceSchema = z.object({ reference: z.string().min(1).max(255) }).strict();
 export const sharedServicePaymentDecisionSchema = z.discriminatedUnion('paymentStatus', [
-  z.object({ paymentStatus: z.literal('paid'), actualAmount: z.number().finite().positive().multipleOf(0.01) }).strict(),
+  z.object({ paymentStatus: z.literal('paid'), actualAmount: z.number().finite().positive().max(9_999_999_999.99).multipleOf(0.01) }).strict(),
   z.object({ paymentStatus: z.literal('rejected'), paymentRejectionReason: z.string().trim().min(1).max(500) }).strict(),
 ]);

@@ -2,20 +2,29 @@ import {
   createSharedServiceBooking, createSharedServicePaystackPaymentAttempt, createSharedServiceTransferPayment,
   decideAdminSharedServicePayment, findAdminSharedServiceBooking, findCustomerSharedServiceBooking,
   listAdminSharedServiceBookings, listCustomerSharedServiceBookings, updateAdminSharedServiceBookingStatus,
+  updateCustomerSharedServiceBooking as updateCustomerSharedServiceBookingRecord,
 } from '../repositories/shared-service-booking.repository.js';
 import type {
   CreateSharedServiceBookingInput, SharedServiceBooking, SharedServiceBookingStatus,
   SharedServicePaymentDecisionInput, SubmitSharedServiceTransferInput,
+  UpdateSharedServiceBookingInput,
 } from '../types/shared-service-booking.types.js';
 import type { SharedServiceType } from '../types/shared-service.types.js';
 import { AppError } from '../utils/AppError.js';
 
-function handle(error: unknown): never {
-  const code = (error as { code?: string } | null)?.code;
+function handle(error: unknown, field = 'bookingReference'): never {
+  const databaseError = error as { code?: string; column?: string } | null;
+  const code = databaseError?.code;
+  const column = databaseError?.column;
   if (code === '23505') throw AppError.conflict('A service booking or payment reference already exists');
   if (code === '23503') throw AppError.badRequest('The selected service availability is no longer valid');
   if (code === '23514') throw AppError.badRequest('Booking data does not satisfy the selected service requirements');
   if (code === '22P02') throw AppError.badRequest('Resource ID must be a UUID');
+  if (code === '22001') {
+    const path = column === 'receipt_public_id' ? 'receiptPublicId' : field;
+    throw AppError.badRequest(`${path}: Value exceeds the maximum supported length`);
+  }
+  if (code === '22003') throw AppError.badRequest('bookingTotal: Calculated amount exceeds the maximum supported value');
   throw error;
 }
 export async function createCustomerSharedServiceBooking(type: SharedServiceType, customerId: string, input: CreateSharedServiceBookingInput) {
@@ -35,19 +44,27 @@ export async function getCustomerSharedBooking(customerId: string, type: SharedS
     return booking;
   } catch (error) { return handle(error); }
 }
+export async function updateCustomerSharedBooking(type: SharedServiceType, id: string, customerId: string,
+  input: UpdateSharedServiceBookingInput) {
+  try {
+    const booking = await updateCustomerSharedServiceBookingRecord(type, id, customerId, input);
+    if (!booking) throw AppError.notFound('Service booking not found');
+    return booking;
+  } catch (error) { return handle(error); }
+}
 export async function submitCustomerSharedTransfer(type: SharedServiceType, id: string, customerId: string, input: SubmitSharedServiceTransferInput) {
   try {
     const booking = await createSharedServiceTransferPayment(type, id, customerId, input);
     if (!booking) throw AppError.notFound('Service booking not found');
     return booking;
-  } catch (error) { return handle(error); }
+  } catch (error) { return handle(error, 'receiptPublicId'); }
 }
 export async function initializeCustomerSharedPaystack(type: SharedServiceType, id: string, customerId: string, amount?: number) {
   try {
     const payment = await createSharedServicePaystackPaymentAttempt(type, id, customerId, amount);
     if (!payment) throw AppError.notFound('Service booking not found');
     return payment;
-  } catch (error) { return handle(error); }
+  } catch (error) { return handle(error, 'paymentReference'); }
 }
 export async function listManagedSharedBookings(type: SharedServiceType) {
   try { return await listAdminSharedServiceBookings(type); } catch (error) { return handle(error); }

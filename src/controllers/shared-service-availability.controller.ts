@@ -9,17 +9,20 @@ import {
 } from '../services/shared-service-availability.service.js';
 import {
   availabilityRangeSchema, bulkServiceAvailabilityDatesSchema, createServiceAvailabilityDateSchema,
-  createServiceAvailabilitySlotSchema, sharedServiceTypeSchema, updateServiceAvailabilityDateSchema,
+  createServiceAvailabilitySlotSchema, sharedServiceTypeParamSchema, updateServiceAvailabilityDateSchema,
   updateServiceAvailabilitySlotSchema,
 } from '../validators/shared-service.validator.js';
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/response.js';
+import { firstValidationIssueMessage, type ValidationIssue } from '../utils/validation.js';
 
-function parse<T>(result: { success: boolean; data?: T; error?: { issues: Array<{ message: string }> } }): T {
-  if (!result.success) throw AppError.badRequest(result.error?.issues[0]?.message ?? 'Invalid availability request');
+function parse<T>(result: { success: boolean; data?: T; error?: { issues: ValidationIssue[] } }): T {
+  if (!result.success) throw AppError.badRequest(firstValidationIssueMessage(result.error?.issues ?? [], 'Invalid availability request'));
   return result.data as T;
 }
-function type(req: Request): SharedServiceType { return parse(sharedServiceTypeSchema.safeParse(req.params['type'])); }
+function type(req: Request): SharedServiceType {
+  return parse(sharedServiceTypeParamSchema.safeParse({ type: req.params['type'] })).type;
+}
 export async function listPublicSharedAvailability(req: Request, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Service availability retrieved', await getPublicServiceAvailability(type(req), req.params['serviceId'] as string, parse(availabilityRangeSchema.safeParse(req.query)))); } catch (error) { next(error); }
 }

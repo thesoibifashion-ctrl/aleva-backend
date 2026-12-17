@@ -16,6 +16,7 @@ function handle(error: unknown): never {
   if (code === '23505') throw AppError.conflict('This service availability date or slot already exists');
   if (code === '23503') throw AppError.conflict('Availability cannot be removed while it is used by a booking');
   if (code === '22P02') throw AppError.badRequest('Resource ID must be a UUID');
+  if (code === '22001') throw AppError.badRequest('notes: Must be at most 5000 characters');
   throw error;
 }
 async function requireService(type: SharedServiceType, serviceId: string): Promise<void> {

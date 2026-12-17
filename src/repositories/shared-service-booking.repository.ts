@@ -4,16 +4,18 @@ import { pool } from '../database/pool.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
 import { calculateStudioDeposit, toMinorUnits, fromMinorUnits, isWithinOutstandingStudioBalance } from '../utils/studio-booking-finance.js';
-import { calculatePeakOverlappingRentalQuantity, calculateSharedServiceFinancialSummary } from '../utils/shared-service-finance.js';
+import { calculatePeakOverlappingRentalQuantity, calculateSharedServiceFinancialSummary, resolveSharedServicePaymentAmount } from '../utils/shared-service-finance.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
+import { isSharedServiceDateUnavailable } from '../utils/shared-service-availability.js';
 import type {
-  CreateMakeupBookingInput, CreateRentalBookingInput, CreateVideographyBookingInput,
+  CreateMakeupBookingInput, CreateRentalBookingInput, CreateSharedServiceBookingInput, CreateVideographyBookingInput,
   SharedServiceBooking, SharedServiceBookingItem, SharedServicePayment,
-  SharedServicePaymentDecisionInput, SubmitSharedServiceTransferInput,
+  SharedServicePaymentDecisionInput, SubmitSharedServiceTransferInput, UpdateSharedServiceBookingInput,
 } from '../types/shared-service-booking.types.js';
 import type { SharedServiceType } from '../types/shared-service.types.js';
 
-type CreateInput = CreateMakeupBookingInput | CreateVideographyBookingInput | CreateRentalBookingInput;
+type CreateInput = CreateSharedServiceBookingInput;
+const MAX_BOOKING_TOTAL = 9_999_999_999.99;
 function date(value: unknown): string { return String(value).slice(0, 10); }
 function time(value: unknown): string { return String(value).slice(0, 5); }
 function timestamp(value: unknown): string { return new Date(value as string | Date).toISOString(); }
@@ -28,6 +30,26 @@ function minutesBetween(start: string, end: string): number {
   return (eh ?? 0) * 60 + (em ?? 0) - (sh ?? 0) * 60 - (sm ?? 0);
 }
 function money(value: number): number { return fromMinorUnits(toMinorUnits(value)); }
+async function priceSharedServiceBooking(client: PoolClient, service: Record<string, unknown>, quantity: number, duration: number,
+  addons: Record<string, unknown>[]): Promise<{ items: SharedServiceBookingItem[]; total: number; initialDeposit: number }> {
+  const unitPrice = Number(service['starting_price']);
+  const items: SharedServiceBookingItem[] = [{ itemType: 'service', id: service['id'] as string,
+    name: service['name'] as string, description: (service['description'] as string | null) ?? null,
+    quantity, unitPrice, subtotal: money(unitPrice * quantity * duration) }];
+  for (const addon of addons) {
+    const price = Number(addon['price']);
+    items.push({ itemType: 'addon', id: addon['id'] as string, name: addon['name'] as string,
+      description: (addon['description'] as string | null) ?? null, quantity: 1, unitPrice: price, subtotal: price });
+  }
+  const total = money(items.reduce((sum, item) => sum + item.subtotal, 0));
+  if (!Number.isFinite(total) || total > MAX_BOOKING_TOTAL) {
+    throw AppError.badRequest('bookingTotal: Calculated amount exceeds the maximum supported value');
+  }
+  const depositSetting = await client.query("SELECT value FROM settings WHERE key = 'photography_deposit_percentage'");
+  const percentage = Number((depositSetting.rows[0] as { value?: string } | undefined)?.value);
+  if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) throw new AppError('Photography deposit percentage setting is missing or invalid');
+  return { items, total, initialDeposit: calculateStudioDeposit(total, percentage) };
+}
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try { await client.query('BEGIN'); const result = await work(client); await client.query('COMMIT'); return result; }
@@ -37,7 +59,10 @@ async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise
 
 const bookingSelect = `SELECT b.id, b.booking_reference, b.service_id, b.service_type, b.status,
     b.booking_date, b.start_time, b.end_time, b.number_of_people, b.duration_hours, b.rental_quantity,
-    b.items, b.booking_total, b.initial_deposit_required, b.notes, b.created_at, b.updated_at,
+    b.items, b.booking_total, b.initial_deposit_required, b.notes, b.location, b.special_requests,
+    COALESCE(b.contact_name, customer.full_name) AS contact_name,
+    COALESCE(b.contact_email, customer.email) AS contact_email,
+    COALESCE(b.contact_phone, customer.phone) AS contact_phone, b.created_at, b.updated_at,
     s.name AS service_name, s.slug AS service_slug, s.images AS service_images,
     COALESCE((SELECT json_agg(json_build_object(
       'id', p.id, 'method', p.payment_method, 'reference', p.payment_reference, 'amount', p.amount,
@@ -49,7 +74,8 @@ const bookingSelect = `SELECT b.id, b.booking_reference, b.service_id, b.service
     ) ORDER BY p.created_at DESC) FROM service_booking_payments p
       LEFT JOIN profiles reviewer ON reviewer.id = p.reviewed_by WHERE p.booking_id = b.id), '[]'::json) AS payments
   FROM service_bookings b JOIN shared_services s
-    ON s.id = b.service_id AND s.service_type = b.service_type`;
+    ON s.id = b.service_id AND s.service_type = b.service_type
+  JOIN profiles customer ON customer.id = b.customer_id`;
 
 function mapBooking(row: Record<string, unknown>): SharedServiceBooking {
   const payments = ((row['payments'] as Record<string, unknown>[] | null) ?? []).map((p): SharedServicePayment => ({
@@ -71,6 +97,10 @@ function mapBooking(row: Record<string, unknown>): SharedServiceBooking {
   return {
     id: row['id'] as string, bookingReference: row['booking_reference'] as string,
     type: row['service_type'] as SharedServiceType, serviceId: row['service_id'] as string,
+    name: row['contact_name'] as string, email: row['contact_email'] as string,
+    phone: (row['contact_phone'] as string | null) ?? null,
+    location: (row['location'] as string | null) ?? null,
+    specialRequests: (row['special_requests'] as string | null) ?? null,
     service: { name: row['service_name'] as string, slug: row['service_slug'] as string,
       images: Array.isArray(row['service_images']) ? row['service_images'] as string[] : [] },
     status: row['status'] as SharedServiceBooking['status'], bookingDate: date(row['booking_date']),
@@ -110,18 +140,15 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
       throw AppError.conflict('Selected availability is closed or does not belong to this service');
     }
     const rental = type === 'rentals' ? input as CreateRentalBookingInput : null;
-    const requestedDate = rental?.bookingDate ?? input.bookingDate;
-    const requestedStart = rental?.startTime ?? input.startTime;
-    const bookingDate = requestedDate ?? (slot ? date(slot['availability_date']) : undefined);
-    const startFromSlot = slot ? time(slot['start_time']) : undefined;
-    const startTime = requestedStart ?? startFromSlot;
-    if (!bookingDate || !startTime) throw AppError.badRequest('bookingDate and startTime are required');
+    const bookingDate = input.bookingDate;
+    const startTime = input.startTime;
     if (slot && date(slot['availability_date']) !== bookingDate) throw AppError.badRequest('bookingDate must match the selected availability date');
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1701))', [`${type}:${input.serviceId}:${bookingDate}`]);
 
     const dateResult = await client.query(`SELECT id, is_open FROM shared_service_availability_dates
       WHERE service_id = $1 AND service_type = $2 AND availability_date = $3::date FOR SHARE`, [input.serviceId, type, bookingDate]);
-    if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) {
+    const dateIsOpen = (dateResult.rows[0] as { is_open: boolean } | undefined)?.is_open;
+    if (isSharedServiceDateUnavailable(dateIsOpen)) {
       throw AppError.conflict('The selected date is blocked for this service');
     }
     const availabilityDateId = (dateResult.rows[0] as { id: string } | undefined)?.id ?? null;
@@ -150,6 +177,9 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
       if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Rental time must fit inside the selected availability slot');
       duration = minutesBetween(startTime, endTime) / 60; quantity = rentalQuantity;
       if (duration <= 0) throw AppError.badRequest('Rental duration must be positive');
+      if (rental!.durationHours !== undefined && Math.abs(rental!.durationHours - duration) > 1e-7) {
+        throw AppError.badRequest('durationHours must match the selected rental time range');
+      }
       const inventory = Number(service['available_quantity']);
       if (rentalQuantity > inventory) throw AppError.badRequest('Rental quantity exceeds available inventory');
     }
@@ -187,35 +217,148 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
     [addonIds, input.serviceId, type]) : { rows: [] };
     if (addonsResult.rows.length !== addonIds.length) throw AppError.badRequest('One or more add-ons are inactive or do not belong to this service');
 
-    const unitPrice = Number(service['starting_price']);
-    const serviceSubtotal = money(unitPrice * quantity * duration);
-    const items: SharedServiceBookingItem[] = [{
-      itemType: 'service', id: service['id'] as string, name: service['name'] as string,
-      description: (service['description'] as string | null) ?? null,
-      quantity, unitPrice, subtotal: serviceSubtotal,
-    }];
-    for (const addon of addonsResult.rows as Record<string, unknown>[]) {
-      const price = Number(addon['price']);
-      items.push({ itemType: 'addon', id: addon['id'] as string, name: addon['name'] as string,
-        description: (addon['description'] as string | null) ?? null, quantity: 1, unitPrice: price, subtotal: price });
-    }
-    const total = money(items.reduce((sum, item) => sum + item.subtotal, 0));
-    const depositSetting = await client.query("SELECT value FROM settings WHERE key = 'photography_deposit_percentage'");
-    const percentage = Number((depositSetting.rows[0] as { value?: string } | undefined)?.value);
-    if (!Number.isFinite(percentage) || percentage <= 0 || percentage > 100) throw new AppError('Photography deposit percentage setting is missing or invalid');
-    const initialDeposit = calculateStudioDeposit(total, percentage);
+    const priced = await priceSharedServiceBooking(client, service, quantity, duration,
+      addonsResult.rows as Record<string, unknown>[]);
+    const profileResult = await client.query('SELECT full_name, email, phone FROM profiles WHERE id = $1', [customerId]);
+    const profile = profileResult.rows[0] as { full_name: string; email: string; phone: string | null } | undefined;
+    if (!profile) throw AppError.notFound('Customer profile not found');
     const id = randomUUID(); const reference = `ALEVA-SERVICE-${id.replaceAll('-', '').toUpperCase()}`;
     const inserted = await client.query(`INSERT INTO service_bookings (
         id, booking_reference, customer_id, service_id, service_type, availability_date_id, availability_slot_id,
         booking_date, start_time, end_time, number_of_people, duration_hours, rental_quantity,
-        items, booking_total, initial_deposit_required, notes
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::time,$10::time,$11,$12,$13,$14::jsonb,$15,$16,$17)
-      RETURNING id`, [id, reference, customerId, input.serviceId, type, slot ? slot['availability_date_id'] : availabilityDateId,
+        items, booking_total, initial_deposit_required, notes, contact_name, contact_email, contact_phone, location, special_requests
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::time,$10::time,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
+      RETURNING id`, [id, reference, customerId, input.serviceId, type, availabilityDateId,
       input.availabilitySlotId ?? null,
-      bookingDate, startTime, endTime, numberOfPeople, durationHours, rentalQuantity, JSON.stringify(items), total,
-      initialDeposit, input.notes ?? null]);
+      bookingDate, startTime, endTime, numberOfPeople, durationHours, rentalQuantity, JSON.stringify(priced.items), priced.total,
+      priced.initialDeposit, input.notes ?? null, input.name ?? profile.full_name, input.email ?? profile.email,
+      input.phone ?? profile.phone, input.location ?? null, input.specialRequests ?? null]);
     if (!inserted.rows[0]) throw new AppError('Could not create service booking');
     return loadBooking(client, id, customerId, type);
+  });
+}
+
+export async function updateCustomerSharedServiceBooking(type: SharedServiceType, bookingId: string, customerId: string,
+  input: UpdateSharedServiceBookingInput): Promise<SharedServiceBooking | null> {
+  return transaction(async (client) => {
+    const currentResult = await client.query(`SELECT b.service_id, b.status, b.booking_date, b.start_time, b.end_time,
+        b.number_of_people, b.duration_hours, b.rental_quantity, b.availability_slot_id, b.notes,
+        b.items, b.contact_name, b.contact_email, b.contact_phone, b.location, b.special_requests, s.starting_price
+      FROM service_bookings b JOIN shared_services s ON s.id = b.service_id AND s.service_type = b.service_type
+      WHERE b.id = $1 AND b.customer_id = $2 AND b.service_type = $3 FOR UPDATE OF b`, [bookingId, customerId, type]);
+    const current = currentResult.rows[0] as Record<string, unknown> | undefined;
+    if (!current) return null;
+    if (current['status'] !== 'pending_review') throw AppError.conflict('Only pending service bookings can be edited');
+    const paymentResult = await client.query(`SELECT payment_status FROM service_booking_payments
+      WHERE booking_id = $1 AND payment_status IN ('paid', 'initializing', 'pending', 'pending_approval') FOR UPDATE`, [bookingId]);
+    if (paymentResult.rows.some((row) => (row as { payment_status: string }).payment_status === 'paid')) {
+      throw AppError.conflict('A paid service booking cannot be edited');
+    }
+    if (paymentResult.rows.length) throw AppError.conflict('A service booking with a payment awaiting verification cannot be edited');
+
+    const bookingDate = input.bookingDate ?? date(current['booking_date']);
+    const startTime = input.startTime ?? time(current['start_time']);
+    const serviceId = input.serviceId ?? current['service_id'] as string;
+    const serviceChanged = serviceId !== current['service_id'];
+    const dateChanged = bookingDate !== date(current['booking_date']);
+    const availabilitySlotId = input.availabilitySlotId === undefined
+      ? serviceChanged || dateChanged ? null : current['availability_slot_id'] as string | null : input.availabilitySlotId;
+    const serviceResult = await client.query(`SELECT id, name, description, starting_price, duration_minutes, available_quantity
+      FROM shared_services WHERE id = $1 AND service_type = $2 AND is_active = true FOR UPDATE`, [serviceId, type]);
+    const service = serviceResult.rows[0] as Record<string, unknown> | undefined;
+    if (!service) throw AppError.badRequest('Selected service is inactive or does not belong to this service type');
+    if (service['starting_price'] == null) throw AppError.conflict('The selected service does not have a configured price');
+
+    const slotResult = availabilitySlotId ? await client.query(`SELECT a.availability_date, a.start_time, a.end_time, a.capacity,
+        a.is_open AS slot_is_open, d.is_open AS date_is_open
+      FROM shared_service_availability_slots a JOIN shared_service_availability_dates d
+        ON d.id = a.availability_date_id AND d.service_id = a.service_id AND d.service_type = a.service_type
+      WHERE a.id = $1 AND a.service_id = $2 AND a.service_type = $3 FOR UPDATE OF a, d`, [availabilitySlotId, serviceId, type]) : { rows: [] };
+    const slot = slotResult.rows[0] as Record<string, unknown> | undefined;
+    if (availabilitySlotId && (!slot || !slot['slot_is_open'] || !slot['date_is_open'])) {
+      throw AppError.conflict('Selected availability is closed or does not belong to this service');
+    }
+    if (slot && date(slot['availability_date']) !== bookingDate) throw AppError.badRequest('bookingDate must match the selected availability date');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1701))', [`${type}:${serviceId}:${bookingDate}`]);
+    const dateResult = await client.query(`SELECT id, is_open FROM shared_service_availability_dates
+      WHERE service_id = $1 AND service_type = $2 AND availability_date = $3::date FOR SHARE`, [serviceId, type, bookingDate]);
+    const dateIsOpen = (dateResult.rows[0] as { is_open: boolean } | undefined)?.is_open;
+    if (isSharedServiceDateUnavailable(dateIsOpen)) throw AppError.conflict('The selected date is blocked for this service');
+    const availabilityDateId = (dateResult.rows[0] as { id: string } | undefined)?.id ?? null;
+    const studioNow = getStudioDateAndTime();
+    if (bookingDate < studioNow.date || (bookingDate === studioNow.date && startTime <= studioNow.time)) {
+      throw AppError.conflict('The selected date and time have passed');
+    }
+
+    let endTime: string; let numberOfPeople: number | null = null; let durationHours: number | null = null;
+    let rentalQuantity: number | null = null; let quantity: number; let duration = 1;
+    if (type === 'makeup') {
+      numberOfPeople = (input as { numberOfPeople?: number }).numberOfPeople ?? Number(current['number_of_people']);
+      const durationMinutes = Number(service['duration_minutes']);
+      if (!Number.isFinite(durationMinutes) || durationMinutes <= 0) throw AppError.conflict('Makeup service must have a configured duration');
+      endTime = addMinutes(startTime, durationMinutes * numberOfPeople); quantity = numberOfPeople;
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Selected Makeup service does not fit in this availability slot');
+    } else if (type === 'videography') {
+      durationHours = (input as { durationHours?: number }).durationHours ?? Number(current['duration_hours']);
+      endTime = addMinutes(startTime, durationHours * 60); quantity = durationHours;
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Selected Videography duration does not fit in this availability slot');
+    } else {
+      const rental = input as { endTime?: string; rentalQuantity?: number; durationHours?: number };
+      endTime = rental.endTime ?? time(current['end_time']); rentalQuantity = rental.rentalQuantity ?? Number(current['rental_quantity']);
+      if (slot && (startTime < time(slot['start_time']) || endTime > time(slot['end_time']))) throw AppError.badRequest('Rental time must fit inside the selected availability slot');
+      duration = minutesBetween(startTime, endTime) / 60; quantity = rentalQuantity;
+      if (duration <= 0) throw AppError.badRequest('Rental duration must be positive');
+      if (rental.durationHours !== undefined && Math.abs(rental.durationHours - duration) > 1e-7) throw AppError.badRequest('durationHours must match the selected rental time range');
+      if (rentalQuantity > Number(service['available_quantity'])) throw AppError.badRequest('Rental quantity exceeds available inventory');
+    }
+    if (endTime <= startTime) throw AppError.badRequest('endTime must be later than startTime');
+
+    const overlapResult = type === 'rentals'
+      ? await client.query(`SELECT start_time, end_time, rental_quantity FROM service_bookings
+          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
+            AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
+        [serviceId, type, bookingDate, startTime, endTime, bookingId])
+      : await client.query(`SELECT COUNT(*)::int AS count FROM service_bookings
+          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
+            AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
+        [serviceId, type, bookingDate, startTime, endTime, bookingId]);
+    if (type === 'rentals') {
+      const used = calculatePeakOverlappingRentalQuantity(overlapResult.rows.map((row) => ({
+        startTime: time(row['start_time']), endTime: time(row['end_time']), quantity: Number(row['rental_quantity']),
+      })), startTime, endTime);
+      if (used + rentalQuantity! > Number(service['available_quantity'])) throw AppError.conflict('Rental quantity is no longer available for the selected time range');
+    } else {
+      const used = Number((overlapResult.rows[0] as { count: number }).count);
+      const capacityResult = slot ? null : await client.query(`SELECT MIN(capacity)::int AS capacity
+        FROM shared_service_availability_slots WHERE service_id = $1 AND service_type = $2
+          AND availability_date = $3::date AND is_open = true AND start_time <= $4::time AND end_time >= $5::time`,
+      [serviceId, type, bookingDate, startTime, endTime]);
+      const capacity = slot ? Number(slot['capacity']) : Number((capacityResult?.rows[0] as { capacity: number | null })?.capacity ?? 1);
+      if (used >= capacity) throw AppError.conflict('Selected appointment time is no longer available');
+    }
+
+    const existingItems = (current['items'] as SharedServiceBookingItem[] | null) ?? [];
+    const existingAddonIds = existingItems.filter((item) => item.itemType === 'addon').map((item) => item.id);
+    const addonIds = [...new Set(input.addonIds ?? existingAddonIds)];
+    const addonsResult = addonIds.length ? await client.query(`SELECT id, name, description, price FROM shared_service_addons
+      WHERE id = ANY($1::uuid[]) AND service_id = $2 AND service_type = $3 AND is_active = true ORDER BY id FOR SHARE`,
+    [addonIds, serviceId, type]) : { rows: [] };
+    if (addonsResult.rows.length !== addonIds.length) throw AppError.badRequest('One or more add-ons are inactive or do not belong to this service');
+    const priced = await priceSharedServiceBooking(client, service, quantity, duration,
+      addonsResult.rows as Record<string, unknown>[]);
+    await client.query(`UPDATE service_bookings SET service_id = $2, availability_date_id = $3, availability_slot_id = $4,
+      booking_date = $5::date, start_time = $6::time, end_time = $7::time, number_of_people = $8,
+      duration_hours = $9, rental_quantity = $10, items = $11::jsonb, booking_total = $12,
+      initial_deposit_required = $13, notes = $14, contact_name = $15, contact_email = $16,
+      contact_phone = $17, location = $18, special_requests = $19 WHERE id = $1`, [bookingId, serviceId, availabilityDateId,
+      availabilitySlotId, bookingDate, startTime, endTime, numberOfPeople, durationHours, rentalQuantity,
+      JSON.stringify(priced.items), priced.total, priced.initialDeposit, input.notes === undefined ? current['notes'] : input.notes,
+      input.name === undefined ? current['contact_name'] : input.name,
+      input.email === undefined ? current['contact_email'] : input.email,
+      input.phone === undefined ? current['contact_phone'] : input.phone,
+      input.location === undefined ? current['location'] : input.location,
+      input.specialRequests === undefined ? current['special_requests'] : input.specialRequests]);
+    return loadBooking(client, bookingId, customerId, type);
   });
 }
 
@@ -258,7 +401,7 @@ async function createAttempt(client: PoolClient, type: SharedServiceType, bookin
   const summary = calculateSharedServiceFinancialSummary(Number(booking['booking_total']), Number(booking['initial_deposit_required']), approved);
   if (summary.totalOutstanding <= 0) throw AppError.conflict('Service booking is fully paid');
   const firstPayment = approved.length === 0;
-  const amount = requestedAmount ?? (firstPayment ? summary.initialDepositRequired : summary.totalOutstanding);
+  const amount = resolveSharedServicePaymentAmount(requestedAmount, firstPayment, summary);
   if (!Number.isFinite(amount) || amount <= 0) throw AppError.badRequest('Payment amount must be greater than zero');
   if (firstPayment && toMinorUnits(amount) < toMinorUnits(summary.initialDepositRequired)) {
     throw AppError.badRequest('The initial payment must be at least the configured initial deposit');
@@ -267,7 +410,7 @@ async function createAttempt(client: PoolClient, type: SharedServiceType, bookin
   const id = randomUUID(); const reference = `ALEVA-SERVICE-PAY-${id.replaceAll('-', '').toUpperCase()}`;
   await client.query(`INSERT INTO service_booking_payments
     (id, booking_id, payment_method, payment_reference, amount, payment_status, receipt_url, receipt_public_id, submitted_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $6 = 'pending_approval' THEN now() ELSE NULL END)`,
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $6::varchar(20) = 'pending_approval' THEN now() ELSE NULL END)`,
   [id, bookingId, method, reference, amount, state, receipt?.receiptUrl ?? null, receipt?.receiptPublicId ?? null]);
   return { id, reference, amount, customerEmail: booking['email'] as string };
 }

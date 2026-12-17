@@ -18,6 +18,14 @@ export function calculateSharedServiceFinancialSummary(
   };
 }
 
+export function resolveSharedServicePaymentAmount(
+  requestedAmount: number | undefined,
+  firstPayment: boolean,
+  summary: SharedServiceFinancialSummary,
+): number {
+  return requestedAmount ?? (firstPayment ? summary.initialDepositRequired : summary.totalOutstanding);
+}
+
 export function calculatePeakOverlappingRentalQuantity(
   bookings: Array<{ startTime: string; endTime: string; quantity: number }>,
   requestedStart: string,

@@ -21,6 +21,7 @@ export interface SharedServiceFinancialSummary {
 }
 export interface SharedServiceBooking {
   id: string; bookingReference: string; type: SharedServiceType; serviceId: string;
+  name: string; email: string; phone: string | null; location: string | null; specialRequests: string | null;
   service: { name: string; slug: string; images: string[] };
   status: SharedServiceBookingStatus; bookingDate: string; startTime: string; endTime: string;
   numberOfPeople: number | null; durationHours: number | null; rentalQuantity: number | null;
@@ -30,20 +31,38 @@ export interface SharedServiceBooking {
 }
 export type SharedServiceBookingResponse = ApiSuccess<SharedServiceBooking>;
 export type SharedServiceBookingListResponse = ApiSuccess<SharedServiceBooking[]>;
-type SharedBookingScheduleInput =
-  | { bookingDate: string; startTime: string; availabilitySlotId?: string }
-  | { availabilitySlotId: string; bookingDate?: string; startTime?: string };
-export type CreateMakeupBookingInput = SharedBookingScheduleInput & {
-  serviceId: string; numberOfPeople: number; addonIds?: string[]; notes?: string | null;
+export interface SharedServiceBookingContactInput {
+  name?: string; email?: string; phone?: string; location?: string;
+  specialRequests?: string | null; notes?: string | null;
+}
+type SharedBookingScheduleInput = { bookingDate: string; startTime: string; availabilitySlotId?: string };
+export type CreateMakeupBookingInput = SharedBookingScheduleInput & SharedServiceBookingContactInput & {
+  serviceId: string; numberOfPeople: number; addonIds?: string[];
 };
-export type CreateVideographyBookingInput = SharedBookingScheduleInput & {
-  serviceId: string; durationHours: number; addonIds?: string[]; notes?: string | null;
+export type CreateVideographyBookingInput = SharedBookingScheduleInput & SharedServiceBookingContactInput & {
+  serviceId: string; durationHours: number; addonIds?: string[];
 };
-export interface CreateRentalBookingInput {
+export interface CreateRentalBookingInput extends SharedBookingScheduleInput, SharedServiceBookingContactInput {
   serviceId: string; availabilitySlotId?: string; bookingDate: string; startTime: string; endTime: string;
-  rentalQuantity: number; addonIds?: string[]; notes?: string | null;
+  rentalQuantity: number; durationHours?: number; addonIds?: string[];
 }
 export type CreateSharedServiceBookingInput = CreateMakeupBookingInput | CreateVideographyBookingInput | CreateRentalBookingInput;
+type UpdateSharedBookingScheduleInput = {
+  serviceId?: string;
+  availabilitySlotId?: string | null;
+  bookingDate?: string;
+  startTime?: string;
+  addonIds?: string[];
+  notes?: string | null;
+};
+export type UpdateMakeupBookingInput = UpdateSharedBookingScheduleInput & SharedServiceBookingContactInput & { numberOfPeople?: number };
+export type UpdateVideographyBookingInput = UpdateSharedBookingScheduleInput & SharedServiceBookingContactInput & { durationHours?: number };
+export type UpdateRentalBookingInput = UpdateSharedBookingScheduleInput & SharedServiceBookingContactInput & {
+  endTime?: string;
+  rentalQuantity?: number;
+  durationHours?: number;
+};
+export type UpdateSharedServiceBookingInput = UpdateMakeupBookingInput | UpdateVideographyBookingInput | UpdateRentalBookingInput;
 export interface CreateSharedServiceBookingResult {
   booking: SharedServiceBooking;
   paystackPayment?: SharedServicePaystackInitialization;

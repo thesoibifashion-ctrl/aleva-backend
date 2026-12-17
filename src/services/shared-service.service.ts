@@ -12,9 +12,13 @@ import { AppError } from '../utils/AppError.js';
 function slugFromName(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
-function handleDatabaseError(error: unknown): never {
-  const code = (error as { code?: string } | null)?.code;
+function handleDatabaseError(error: unknown, field = 'name'): never {
+  const databaseError = error as { code?: string; column?: string } | null;
+  const code = databaseError?.code;
+  const column = databaseError?.column;
   if (code === '23505') throw AppError.conflict('A service with this type and slug already exists');
+  if (code === '22001') throw AppError.badRequest(`${column === 'description' ? 'description' : field}: Value exceeds the maximum supported length`);
+  if (code === '22003') throw AppError.badRequest(`${column === 'price' ? 'price' : 'startingPrice'}: Value exceeds the maximum supported amount`);
   if (code === '22P02') throw AppError.badRequest('Resource ID must be a UUID');
   if (code === '23503') throw AppError.badRequest('The selected service or add-on does not belong to this service type');
   if (code === '23514') throw AppError.badRequest('Service data does not satisfy the service type requirements');
@@ -74,14 +78,14 @@ export async function createManagedSharedServiceAddon(type: SharedServiceType, s
     const addon = await insertSharedServiceAddon(type, serviceId, input);
     if (!addon) throw AppError.notFound('Service not found');
     return addon;
-  } catch (error) { return handleDatabaseError(error); }
+  } catch (error) { return handleDatabaseError(error, 'name'); }
 }
 export async function updateManagedSharedServiceAddon(type: SharedServiceType, serviceId: string, id: string, input: UpdateSharedServiceAddonInput) {
   try {
     const addon = await updateSharedServiceAddon(type, serviceId, id, input);
     if (!addon) throw AppError.notFound('Service add-on not found');
     return addon;
-  } catch (error) { return handleDatabaseError(error); }
+  } catch (error) { return handleDatabaseError(error, input.description !== undefined ? 'description' : input.price !== undefined ? 'price' : 'name'); }
 }
 export async function deleteManagedSharedServiceAddon(type: SharedServiceType, serviceId: string, id: string) {
   try {

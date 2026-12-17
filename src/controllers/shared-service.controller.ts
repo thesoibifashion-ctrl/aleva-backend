@@ -8,23 +8,29 @@ import {
   updateManagedSharedService, updateManagedSharedServiceAddon,
 } from '../services/shared-service.service.js';
 import {
-  createSharedServiceAddonSchema, createSharedServiceSchemaForType, sharedServiceTypeSchema,
-  updateSharedServiceAddonSchema, updateSharedServiceSchemaForType,
+  createSharedServiceAddonSchema, createSharedServiceSchemaForType, sharedServiceTypeParamSchema,
+  sharedServiceSlugParamSchema, updateSharedServiceAddonSchema, updateSharedServiceSchemaForType,
 } from '../validators/shared-service.validator.js';
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/response.js';
+import { firstValidationIssueMessage, type ValidationIssue } from '../utils/validation.js';
 
-function parse<T>(result: { success: boolean; data?: T; error?: { issues: Array<{ message: string }> } }): T {
-  if (!result.success) throw AppError.badRequest(result.error?.issues[0]?.message ?? 'Invalid service request');
+function parse<T>(result: { success: boolean; data?: T; error?: { issues: ValidationIssue[] } }): T {
+  if (!result.success) throw AppError.badRequest(firstValidationIssueMessage(result.error?.issues ?? [], 'Invalid service request'));
   return result.data as T;
 }
-function serviceType(req: Request): SharedServiceType { return parse(sharedServiceTypeSchema.safeParse(req.params['type'])); }
+function serviceType(req: Request): SharedServiceType {
+  return parse(sharedServiceTypeParamSchema.safeParse({ type: req.params['type'] })).type;
+}
 
 export async function listPublicServices(req: Request, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Services retrieved', await getPublicSharedServices(serviceType(req))); } catch (error) { next(error); }
 }
 export async function getPublicService(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try { sendSuccess(res, 'Service retrieved', await getPublicSharedService(serviceType(req), req.params['slug'] as string)); } catch (error) { next(error); }
+  try {
+    const { slug } = parse(sharedServiceSlugParamSchema.safeParse({ slug: req.params['slug'] }));
+    sendSuccess(res, 'Service retrieved', await getPublicSharedService(serviceType(req), slug));
+  } catch (error) { next(error); }
 }
 export async function listAdminServices(req: Request, res: Response, next: NextFunction): Promise<void> {
   try { sendSuccess(res, 'Services retrieved', await getManagedSharedServices(serviceType(req))); } catch (error) { next(error); }
