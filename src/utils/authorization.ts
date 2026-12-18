@@ -1,8 +1,9 @@
-import type { AuthUser } from '../types/api.types.js';
-
-export type UserRole = AuthUser['role'];
+import type { UserRole } from './user-roles.js';
 
 const roleLevel: Record<UserRole, number> = {
+  // Staff is deliberately below customer so adding the role cannot grant access
+  // to routes guarded by requireRole('customer').
+  staff: -1,
   customer: 0,
   admin: 1,
   super_admin: 2,

@@ -1,3 +1,5 @@
+import type { UserRole } from '../utils/user-roles.js';
+
 // ─── API Response Types ───────────────────────────────────────────────────────
 
 export interface ApiSuccess<T = unknown> {
@@ -27,7 +29,7 @@ export interface AuthUser {
   state: string | null;
   city: string | null;
   address: string | null;
-  role: 'customer' | 'admin' | 'super_admin';
+  role: UserRole;
   isActive: boolean;
 }
 
