@@ -1,15 +1,15 @@
 import type { UserRole } from './user-roles.js';
 
 const roleLevel: Record<UserRole, number> = {
-  // Staff is deliberately below customer so adding the role cannot grant access
-  // to routes guarded by requireRole('customer').
-  staff: -1,
+  // Temporary authorization policy: all authenticated internal roles share
+  // access until endpoint permissions are configurable.
+  staff: 1,
   customer: 0,
   admin: 1,
-  super_admin: 2,
+  super_admin: 1,
 };
 
-/** A role inherits every permission granted to roles below it. */
+/** Role guard compatibility: staff, admin, and super_admin are equivalent. */
 export function hasRoleAtLeast(userRole: UserRole, minimumRole: string): boolean {
   if (!Object.hasOwn(roleLevel, minimumRole)) return false;
   return roleLevel[userRole] >= roleLevel[minimumRole as UserRole];

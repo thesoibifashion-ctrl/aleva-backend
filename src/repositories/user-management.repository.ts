@@ -62,8 +62,8 @@ export async function listManagedUsers(query: ManagedUserListQuery): Promise<Man
 
 export async function changeManagedUserRole(targetUserId: string, actorId: string, newRole: AssignableUserRole): Promise<ManagedUser | null> {
   return withTransaction(async (client) => {
-    const actor = await client.query('SELECT id FROM profiles WHERE id = $1 AND role = $2 FOR SHARE', [actorId, 'super_admin']);
-    if (!actor.rows[0]) throw AppError.forbidden('Super Admin role required');
+    const actor = await client.query('SELECT id FROM profiles WHERE id = $1 AND is_active = true FOR SHARE', [actorId]);
+    if (!actor.rows[0]) throw AppError.forbidden('Active authenticated account required');
 
     const targetResult = await client.query(`SELECT ${userFields} FROM profiles WHERE id = $1 FOR UPDATE`, [targetUserId]);
     const target = targetResult.rows[0] as Record<string, unknown> | undefined;
@@ -82,7 +82,7 @@ export async function changeManagedUserRole(targetUserId: string, actorId: strin
     if (!updated.rows[0]) return null;
     await client.query(`INSERT INTO profile_role_change_audit
       (target_user_id, previous_role, new_role, changed_by_profile_id, change_source)
-      VALUES ($1, $2, $3, $4, 'super_admin')`, [targetUserId, previousRole, newRole, actorId]);
+      VALUES ($1, $2, $3, $4, 'authenticated_user')`, [targetUserId, previousRole, newRole, actorId]);
     return mapUser(updated.rows[0] as Record<string, unknown>);
   });
 }

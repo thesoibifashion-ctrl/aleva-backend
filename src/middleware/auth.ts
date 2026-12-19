@@ -51,9 +51,8 @@ export async function optionalAuth(
   }
 }
 
-// Role guard — use after requireAuth. Listed roles define the minimum role
-// level, so higher roles inherit lower-level permissions.
-// Example: requireRole('customer') also allows admin and super_admin.
+// Temporary role guard — authentication remains mandatory, but endpoint access
+// does not distinguish between staff, admin, and super_admin.
 export function requireRole(...roles: string[]) {
   return (req: MaybeAuthenticatedRequest, _res: Response, next: NextFunction): void => {
     const userRole = req.user?.role;

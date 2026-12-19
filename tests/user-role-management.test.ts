@@ -35,7 +35,7 @@ test('email PIN and Google account creation continue to use the customer databas
   assert.match(await readFile(new URL('../src/database/migrations/001_initial_schema.sql', import.meta.url), 'utf8'), /role\s+VARCHAR\(20\)\s+NOT NULL DEFAULT 'customer'/);
 });
 
-test('user management endpoints are nested in settings and require Super Admin', () => {
+test('user management endpoints remain nested in authenticated settings routes and accept all internal roles', () => {
   assert.match(settingsRoutes, /router\.get\('\/users', requireRole\('super_admin'\), listAdminUsers\)/);
   assert.match(settingsRoutes, /router\.patch\('\/users\/:id\/role', requireRole\('super_admin'\), updateAdminUserRole\)/);
   assert.match(settingsRoutes, /router\.get\('\/', listSettings\)/);
@@ -43,7 +43,8 @@ test('user management endpoints are nested in settings and require Super Admin',
   assert.doesNotMatch(settingsRoutes, /admin\/users/);
   assert.match(usersController, /getManagedUsers\(parsed\.data\)/);
   assert.match(usersController, /updateManagedUserRole\(parsedId\.data\.id, req\.user\.id, parsed\.data\.role\)/);
-  assert.deepEqual(['customer', 'staff', 'admin', 'super_admin'].filter((role) => hasRoleAtLeast(role as 'customer' | 'staff' | 'admin' | 'super_admin', 'super_admin')), ['super_admin']);
+  assert.deepEqual(['staff', 'admin', 'super_admin'].filter((role) => hasRoleAtLeast(role as 'staff' | 'admin' | 'super_admin', 'super_admin')), ['staff', 'admin', 'super_admin']);
+  assert.equal(hasRoleAtLeast('customer', 'super_admin'), false);
 });
 
 test('user list supports name/email search, role filter and bounded pagination', () => {
