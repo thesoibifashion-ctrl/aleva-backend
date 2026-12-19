@@ -3,6 +3,7 @@ import { z } from 'zod';
 const imageFields = {
   imageUrl: z.string().trim().url(),
   imagePublicId: z.string().trim().min(1).max(255),
+  originalFileName: z.string().max(1024).nullable().optional(),
   caption: z.string().trim().max(500).nullable().optional(),
 };
 const galleryStatus = z.enum(['draft', 'available', 'archived']);

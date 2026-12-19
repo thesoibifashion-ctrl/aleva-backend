@@ -1,0 +1,10 @@
+import { Router } from 'express';
+import { allocate, bookingOverview, listEligible, listSelected, listUnassigned, reallocate } from '../controllers/studio-assignment.controller.js';
+const router=Router();
+router.get('/staff',listEligible);
+router.get('/galleries/:galleryId/selected-photos',listSelected);
+router.get('/galleries/:galleryId/unassigned-photos',listUnassigned);
+router.post('/assignments',allocate);
+router.post('/assignments/reassign',reallocate);
+router.get('/bookings/:bookingId/assignments',bookingOverview);
+export default router;

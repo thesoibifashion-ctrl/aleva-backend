@@ -6,6 +6,7 @@ export interface StudioGalleryPhoto {
   id: string;
   imageUrl: string;
   imagePublicId: string;
+  originalFileName: string | null;
   caption: string | null;
   sortOrder: number;
   isSelected: boolean;
@@ -56,6 +57,7 @@ export interface UpdateStudioBookingGalleryInput { title?: string | null; status
 export interface CreateStudioGalleryPhotoInput {
   imageUrl: string;
   imagePublicId: string;
+  originalFileName?: string | null;
   caption?: string | null;
   sortOrder?: number;
 }

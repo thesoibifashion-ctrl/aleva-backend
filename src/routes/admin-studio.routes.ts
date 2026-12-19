@@ -11,6 +11,7 @@ import {
   updateAdminStudioBookingStatus,
 } from '../controllers/studio-booking.controller.js';
 import adminStudioGalleryRoutes from './admin-studio-gallery.routes.js';
+import adminStudioAssignmentRoutes from './admin-studio-assignment.routes.js';
 import {
   beginStudioCalendarAuthorization, completeStudioCalendarAuthorizationCallback,
   getStudioCalendarStatus, listFailedStudioDeliveries, retryStudioCalendarDelivery, retryStudioNotificationDelivery,
@@ -60,5 +61,6 @@ router.patch('/bookings/:id/status', updateAdminStudioBookingStatus);
 router.patch('/bookings/:id/payment', reviewAdminStudioBookingPayment);
 router.patch('/bookings/:id/payments/:paymentId', reviewAdminStudioBookingPayment);
 router.use('/', adminStudioGalleryRoutes);
+router.use('/', adminStudioAssignmentRoutes);
 router.use('/', adminAvailabilityRoutes);
 export default router;

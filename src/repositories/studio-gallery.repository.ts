@@ -85,6 +85,7 @@ function photo(row: Record<string, unknown>): StudioGalleryPhoto {
   return {
     id: row['id'] as string, imageUrl: row['image_url'] as string,
     imagePublicId: row['image_public_id'] as string, caption: (row['caption'] as string | null) ?? null,
+    originalFileName: (row['original_file_name'] as string | null) ?? null,
     sortOrder: Number(row['sort_order']), isSelected: row['is_selected'] as boolean,
     createdAt: timestamp(row['created_at']), updatedAt: timestamp(row['updated_at']),
   };
@@ -109,7 +110,7 @@ async function findDetail(client: PoolClient | typeof pool, id: string, customer
   const bookingFinancialSummary = customerId ? financialSummary(row) : undefined;
   const canViewEditedPhotos = !customerId || bookingFinancialSummary?.totalOutstanding === 0;
   const [photoResult, editResult, draftResult] = await Promise.all([
-    client.query(`SELECT op.id, op.image_url, op.image_public_id, op.caption, op.sort_order, op.created_at, op.updated_at,
+    client.query(`SELECT op.id, op.image_url, op.image_public_id, op.original_file_name, op.caption, op.sort_order, op.created_at, op.updated_at,
       (g.selection_submitted_at IS NOT NULL AND EXISTS (
         SELECT 1 FROM studio_gallery_photo_selections sel WHERE sel.gallery_id = op.gallery_id AND sel.original_photo_id = op.id
       )) AS is_selected
@@ -289,8 +290,8 @@ export async function addStudioGalleryPhotos(galleryId: string, photos: CreateSt
     for (let index = 0; index < photos.length; index++) {
       const input = photos[index];
       if (!input) continue;
-      await client.query(`INSERT INTO studio_gallery_photos (gallery_id, image_url, image_public_id, caption, sort_order)
-        VALUES ($1, $2, $3, $4, $5)`, [galleryId, input.imageUrl, input.imagePublicId, input.caption ?? null, input.sortOrder ?? index]);
+      await client.query(`INSERT INTO studio_gallery_photos (gallery_id, image_url, image_public_id, original_file_name, caption, sort_order)
+        VALUES ($1, $2, $3, $4, $5, $6)`, [galleryId, input.imageUrl, input.imagePublicId, input.originalFileName ?? null, input.caption ?? null, input.sortOrder ?? index]);
     }
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
     return findDetail(client, galleryId);
@@ -344,7 +345,7 @@ export async function updateStudioGalleryEdit(galleryId: string, editId: string,
   });
 }
 
-async function enqueueEditedPhotosReadyIfComplete(client: PoolClient, galleryId: string): Promise<void> {
+export async function enqueueEditedPhotosReadyIfComplete(client: PoolClient, galleryId: string): Promise<void> {
   const result = await client.query(`SELECT g.booking_id,
       (SELECT COUNT(*)::int FROM studio_gallery_photo_selections s WHERE s.gallery_id = g.id) AS selected_count,
       (SELECT COUNT(DISTINCT e.original_photo_id)::int FROM studio_gallery_edits e

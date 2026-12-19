@@ -3,6 +3,7 @@ import { getStudioService, listServiceInspirations, listStudioMoods, listStudioS
 import { listPublicStudioAvailability } from '../controllers/studio-availability.controller.js';
 import bookingRoutes from './studio-booking.routes.js';
 import customerGalleryRoutes from './studio-customer-gallery.routes.js';
+import staffAssignmentRoutes from './studio-assignment.routes.js';
 import { getPublicOption, getPublicPackage } from '../controllers/studio-pricing.controller.js';
 const router = Router();
 router.get('/services', listStudioServices);
@@ -14,4 +15,5 @@ router.get('/moods', listStudioMoods);
 router.get('/availability', listPublicStudioAvailability);
 router.use('/bookings', bookingRoutes);
 router.use('/galleries', customerGalleryRoutes);
+router.use('/assignments', staffAssignmentRoutes);
 export default router;
