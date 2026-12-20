@@ -753,24 +753,12 @@ async function createStudioPaymentAttemptInTransaction(
       (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
         JOIN studio_booking_payments p ON p.id = a.payment_id
         WHERE p.booking_id = $1 AND p.payment_status = 'paid' AND a.component = 'additional_photos') AS paid_photos,
-      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
-        JOIN studio_booking_payments p ON p.id = a.payment_id
-        WHERE p.booking_id = $1 AND p.payment_status IN ('initializing', 'pending', 'pending_approval') AND a.component = 'shoot') AS reserved_shoot,
-      (SELECT COALESCE(SUM(a.amount), 0) FROM studio_booking_payment_allocations a
-        JOIN studio_booking_payments p ON p.id = a.payment_id
-        WHERE p.booking_id = $1 AND p.payment_status IN ('initializing', 'pending', 'pending_approval') AND a.component = 'additional_photos') AS reserved_photos,
       (SELECT COUNT(*) FROM studio_booking_payments
-        WHERE booking_id = $1 AND payment_status IN ('paid', 'initializing', 'pending', 'pending_approval')) AS has_payment,
-      (SELECT COUNT(*) FROM studio_booking_payments
-        WHERE booking_id = $1 AND payment_status IN ('initializing', 'pending', 'pending_approval')) AS has_active_payment`, [bookingId]);
+        WHERE booking_id = $1 AND payment_status = 'paid') AS has_payment`, [bookingId]);
   const totals = totalsResult.rows[0] as Record<string, unknown>;
-  if (Number(totals['has_active_payment']) > 0) {
-    throw AppError.conflict('A Studio payment is already awaiting verification or admin review');
-  }
   const shootCost = Number(booking['shoot_cost_snapshot']);
   const photoCharges = Number(booking['additional_photo_charges']);
   const paid = Number(totals['paid_total']);
-  const reserved = Number(totals['reserved_shoot']) + Number(totals['reserved_photos']);
   const currentFinancialSummary = calculateStudioBookingFinancialSummary({
     shootCost,
     initialDepositRequired: Number(booking['initial_deposit_required']),
@@ -784,7 +772,10 @@ async function createStudioPaymentAttemptInTransaction(
   });
   const outstanding = currentFinancialSummary.totalOutstanding;
   if (outstanding <= 0) throw AppError.conflict('Studio booking is fully paid');
-  const available = Math.max(0, outstanding - reserved);
+  // Only verified, paid transactions reduce the amount a customer may pay.
+  // Pending Paystack attempts and transfer receipts remain in history but do
+  // not change booking eligibility or reserve the outstanding balance.
+  const available = outstanding;
   const firstPayment = Number(totals['has_payment']) === 0;
   const deposit = Number(booking['initial_deposit_required']);
   const amount = requestedAmount ?? (firstPayment ? deposit : available);
@@ -799,8 +790,8 @@ async function createStudioPaymentAttemptInTransaction(
   }
 
   const allocations = allocateStudioPayment(amount,
-    Math.max(0, shootCost - Number(totals['paid_shoot']) - Number(totals['reserved_shoot'])),
-    Math.max(0, photoCharges - Number(totals['paid_photos']) - Number(totals['reserved_photos'])));
+    Math.max(0, shootCost - Number(totals['paid_shoot'])),
+    Math.max(0, photoCharges - Number(totals['paid_photos'])));
   const paymentId = randomUUID();
   const reference = `ALEVA-STUDIO-${paymentId.replaceAll('-', '').toUpperCase()}`;
   await client.query(`INSERT INTO studio_booking_payments (
