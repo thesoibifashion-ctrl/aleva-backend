@@ -250,11 +250,10 @@ export async function updateCustomerSharedServiceBooking(type: SharedServiceType
     if (!current) return null;
     if (current['status'] !== 'pending_review') throw AppError.conflict('Only pending service bookings can be edited');
     const paymentResult = await client.query(`SELECT payment_status FROM service_booking_payments
-      WHERE booking_id = $1 AND payment_status IN ('paid', 'initializing', 'pending', 'pending_approval') FOR UPDATE`, [bookingId]);
+      WHERE booking_id = $1 AND payment_status = 'paid' FOR UPDATE`, [bookingId]);
     if (paymentResult.rows.some((row) => (row as { payment_status: string }).payment_status === 'paid')) {
       throw AppError.conflict('A paid service booking cannot be edited');
     }
-    if (paymentResult.rows.length) throw AppError.conflict('A service booking with a payment awaiting verification cannot be edited');
 
     const bookingDate = input.bookingDate ?? date(current['booking_date']);
     const startTime = input.startTime ?? time(current['start_time']);
@@ -392,9 +391,6 @@ async function createAttempt(client: PoolClient, type: SharedServiceType, bookin
   const paymentsResult = await client.query(`SELECT id, amount, actual_amount, payment_status FROM service_booking_payments
     WHERE booking_id = $1 ORDER BY created_at FOR UPDATE`, [bookingId]);
   const payments = paymentsResult.rows as Array<{ id: string; amount: string | number; actual_amount: string | number | null; payment_status: string }>;
-  if (payments.some((payment) => ['initializing', 'pending', 'pending_approval'].includes(payment.payment_status))) {
-    throw AppError.conflict('A service payment is already awaiting verification or admin review');
-  }
   const approved = payments.filter((payment) => payment.payment_status === 'paid').map((payment) => ({
     amount: Number(payment.amount), actualAmount: payment.actual_amount == null ? null : Number(payment.actual_amount), paymentStatus: payment.payment_status,
   }));
