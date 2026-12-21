@@ -103,8 +103,11 @@ async function withTransaction<T>(work: (client: PoolClient) => Promise<T>): Pro
   catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
 }
-async function findDetail(client: PoolClient | typeof pool, id: string, customerId?: string): Promise<StudioBookingGallery | null> {
-  const result = await client.query(`${gallerySummarySelect} WHERE g.id = $1 ${customerId ? "AND b.customer_id = $2 AND g.status = 'available'" : ''}`, customerId ? [id, customerId] : [id]);
+async function findDetail(client: PoolClient | typeof pool, id: string, customerId?: string, includeTest = false): Promise<StudioBookingGallery | null> {
+  const values: unknown[] = [id]; const clauses = ['g.id = $1'];
+  if (!includeTest) clauses.push('b.is_test = false');
+  if (customerId) { values.push(customerId); clauses.push(`b.customer_id = $${values.length}`, "g.status = 'available'"); }
+  const result = await client.query(`${gallerySummarySelect} WHERE ${clauses.join(' AND ')}`, values);
   if (!result.rows[0]) return null;
   const row = result.rows[0] as Record<string, unknown>;
   const bookingFinancialSummary = customerId ? financialSummary(row) : undefined;
@@ -142,7 +145,7 @@ async function findDetail(client: PoolClient | typeof pool, id: string, customer
   return gallery;
 }
 export async function listStudioGalleries(filters: StudioGalleryFilters): Promise<StudioBookingGallerySummary[]> {
-  const clauses: string[] = []; const values: unknown[] = [];
+  const clauses: string[] = filters.includeTest ? [] : ['b.is_test = false']; const values: unknown[] = [];
   const add = (sql: string, value: unknown) => { values.push(value); clauses.push(sql.replace('?', `$${values.length}`)); };
   if (filters.status) add('g.status = ?', filters.status);
   if (filters.bookingId) add('g.booking_id = ?', filters.bookingId);
@@ -154,10 +157,10 @@ export async function listStudioGalleries(filters: StudioGalleryFilters): Promis
     ORDER BY b.booking_date DESC, g.created_at DESC`, values);
   return (result.rows as Record<string, unknown>[]).map((row) => summary(row));
 }
-export async function findStudioGallery(id: string): Promise<StudioBookingGallery | null> { return findDetail(pool, id); }
+export async function findStudioGallery(id: string, includeTest = false): Promise<StudioBookingGallery | null> { return findDetail(pool, id, undefined, includeTest); }
 export async function listCustomerStudioGalleries(customerId: string): Promise<StudioBookingGallerySummary[]> {
   const result = await pool.query(`${gallerySummarySelect}
-    WHERE b.customer_id = $1 AND g.status = 'available'
+    WHERE b.is_test = false AND b.customer_id = $1 AND g.status = 'available'
     ORDER BY b.booking_date DESC, g.created_at DESC`, [customerId]);
   return (result.rows as Record<string, unknown>[]).map((row) => summary(row, financialSummary(row)));
 }
@@ -168,7 +171,7 @@ export async function findCustomerStudioGalleryDraft(id: string, customerId: str
   const result = await pool.query(`SELECT g.id, g.draft_selection_saved_at, d.original_photo_id
     FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
     LEFT JOIN studio_gallery_photo_drafts d ON d.gallery_id = g.id
-    WHERE g.id = $1 AND b.customer_id = $2 AND g.status = 'available'
+    WHERE g.id = $1 AND b.is_test = false AND b.customer_id = $2 AND g.status = 'available'
     ORDER BY d.created_at, d.original_photo_id`, [id, customerId]);
   if (!result.rows[0]) return null;
   const row = result.rows[0] as Record<string, unknown>;
@@ -182,7 +185,7 @@ export async function replaceCustomerStudioGallerySelections(id: string, custome
   return withTransaction(async (client) => {
     const gallery = await client.query(`SELECT g.id, g.status, g.selection_submitted_at
       FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
-      WHERE g.id = $1 AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
+      WHERE g.id = $1 AND b.is_test = false AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
     if (!gallery.rows[0] || (gallery.rows[0] as Record<string, unknown>)['status'] !== 'available') return null;
     if ((gallery.rows[0] as Record<string, unknown>)['selection_submitted_at']) {
       throw AppError.conflict('Photo selections have already been submitted');
@@ -204,7 +207,7 @@ export async function submitCustomerStudioGallerySelections(id: string, customer
   return withTransaction(async (client) => {
     const gallery = await client.query(`SELECT g.id, g.booking_id, g.status, g.selection_submitted_at, g.draft_selection_saved_at
       FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id
-      WHERE g.id = $1 AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
+      WHERE g.id = $1 AND b.is_test = false AND b.customer_id = $2 FOR UPDATE OF g`, [id, customerId]);
     if (!gallery.rows[0] || (gallery.rows[0] as Record<string, unknown>)['status'] !== 'available') return null;
     const galleryRow = gallery.rows[0] as Record<string, unknown>;
     if (galleryRow['selection_submitted_at']) return findDetail(client, id, customerId);
@@ -254,18 +257,18 @@ export async function submitCustomerStudioGallerySelections(id: string, customer
     return findDetail(client, id, customerId);
   });
 }
-export async function createStudioGallery(input: CreateStudioBookingGalleryInput): Promise<StudioBookingGallery | null> {
+export async function createStudioGallery(input: CreateStudioBookingGalleryInput, includeTest = false): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const booking = await client.query('SELECT id FROM studio_bookings WHERE id = $1 AND submitted_at IS NOT NULL FOR SHARE', [input.bookingId]);
+    const booking = await client.query(`SELECT id FROM studio_bookings WHERE id = $1 AND submitted_at IS NOT NULL ${includeTest ? '' : 'AND is_test=false'} FOR SHARE`, [input.bookingId]);
     if (!booking.rows.length) return null;
     const inserted = await client.query(`INSERT INTO studio_booking_galleries (booking_id, title)
       VALUES ($1, $2) RETURNING id`, [input.bookingId, input.title ?? null]);
-    return findDetail(client, (inserted.rows[0] as { id: string }).id);
+    return findDetail(client, (inserted.rows[0] as { id: string }).id, undefined, includeTest);
   });
 }
-export async function updateStudioGallery(id: string, input: UpdateStudioBookingGalleryInput): Promise<StudioBookingGallery | null> {
+export async function updateStudioGallery(id: string, input: UpdateStudioBookingGalleryInput, includeTest = false): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const current = await client.query('SELECT id, booking_id, status FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [id]);
+    const current = await client.query(`SELECT g.id, g.booking_id, g.status FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [id]);
     if (!current.rows.length) return null;
     if (input.status === 'available') {
       const count = await client.query('SELECT COUNT(*)::int AS count FROM studio_gallery_photos WHERE gallery_id = $1', [id]);
@@ -280,12 +283,12 @@ export async function updateStudioGallery(id: string, input: UpdateStudioBooking
       await enqueueStudioNotification(client, (current.rows[0] as { booking_id: string }).booking_id,
         'gallery_available', `${id}:${randomUUID()}`);
     }
-    return findDetail(client, id);
+    return findDetail(client, id, undefined, includeTest);
   });
 }
-export async function addStudioGalleryPhotos(galleryId: string, photos: CreateStudioGalleryPhotoInput[]): Promise<StudioBookingGallery | null> {
+export async function addStudioGalleryPhotos(galleryId: string, photos: CreateStudioGalleryPhotoInput[], includeTest = false): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
+    const gallery = await client.query(`SELECT g.id FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [galleryId]);
     if (!gallery.rows.length) return null;
     for (let index = 0; index < photos.length; index++) {
       const input = photos[index];
@@ -294,12 +297,12 @@ export async function addStudioGalleryPhotos(galleryId: string, photos: CreateSt
         VALUES ($1, $2, $3, $4, $5, $6)`, [galleryId, input.imageUrl, input.imagePublicId, input.originalFileName ?? null, input.caption ?? null, input.sortOrder ?? index]);
     }
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
-    return findDetail(client, galleryId);
+    return findDetail(client, galleryId, undefined, includeTest);
   });
 }
-export async function deleteStudioGalleryPhoto(galleryId: string, photoId: string): Promise<boolean> {
+export async function deleteStudioGalleryPhoto(galleryId: string, photoId: string, includeTest = false): Promise<boolean> {
   return withTransaction(async (client) => {
-    const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
+    const gallery = await client.query(`SELECT g.id FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [galleryId]);
     if (!gallery.rows.length) return false;
     const result = await client.query('DELETE FROM studio_gallery_photos WHERE gallery_id = $1 AND id = $2 RETURNING id', [galleryId, photoId]);
     if (!result.rows.length) return false;
@@ -312,21 +315,21 @@ export async function deleteStudioGalleryPhoto(galleryId: string, photoId: strin
     return true;
   });
 }
-export async function createStudioGalleryEdit(galleryId: string, input: CreateStudioGalleryEditInput): Promise<StudioBookingGallery | null> {
+export async function createStudioGalleryEdit(galleryId: string, input: CreateStudioGalleryEditInput, includeTest = false): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
+    const gallery = await client.query(`SELECT g.id FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [galleryId]);
     if (!gallery.rows.length) return null;
     await assertPhotoSelectionSubmitted(client, galleryId);
     await client.query(`INSERT INTO studio_gallery_edits (gallery_id, original_photo_id, image_url, image_public_id, caption)
       VALUES ($1, $2, $3, $4, $5)`, [galleryId, input.originalPhotoId ?? null, input.imageUrl, input.imagePublicId, input.caption ?? null]);
     await enqueueEditedPhotosReadyIfComplete(client, galleryId);
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
-    return findDetail(client, galleryId);
+    return findDetail(client, galleryId, undefined, includeTest);
   });
 }
-export async function updateStudioGalleryEdit(galleryId: string, editId: string, input: UpdateStudioGalleryEditInput): Promise<StudioBookingGallery | null> {
+export async function updateStudioGalleryEdit(galleryId: string, editId: string, input: UpdateStudioGalleryEditInput, includeTest = false): Promise<StudioBookingGallery | null> {
   return withTransaction(async (client) => {
-    const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
+    const gallery = await client.query(`SELECT g.id FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [galleryId]);
     if (!gallery.rows.length) return null;
     await assertPhotoSelectionSubmitted(client, galleryId);
     const columns: Record<string, string> = { imageUrl: 'image_url', imagePublicId: 'image_public_id', originalPhotoId: 'original_photo_id', caption: 'caption' };
@@ -341,7 +344,7 @@ export async function updateStudioGalleryEdit(galleryId: string, editId: string,
     if (!result.rows.length) return null;
     await enqueueEditedPhotosReadyIfComplete(client, galleryId);
     await client.query('UPDATE studio_booking_galleries SET updated_at = now() WHERE id = $1', [galleryId]);
-    return findDetail(client, galleryId);
+    return findDetail(client, galleryId, undefined, includeTest);
   });
 }
 
@@ -351,7 +354,8 @@ export async function enqueueEditedPhotosReadyIfComplete(client: PoolClient, gal
       (SELECT COUNT(DISTINCT e.original_photo_id)::int FROM studio_gallery_edits e
         JOIN studio_gallery_photo_selections s ON s.gallery_id = e.gallery_id AND s.original_photo_id = e.original_photo_id
         WHERE e.gallery_id = g.id) AS edited_selected_count
-    FROM studio_booking_galleries g WHERE g.id = $1 AND g.selection_submitted_at IS NOT NULL`, [galleryId]);
+    FROM studio_booking_galleries g JOIN studio_bookings b ON b.id = g.booking_id AND b.is_test = false
+    WHERE g.id = $1 AND g.selection_submitted_at IS NOT NULL`, [galleryId]);
   const row = result.rows[0] as { booking_id: string; selected_count: number; edited_selected_count: number } | undefined;
   if (row && row.selected_count > 0 && row.edited_selected_count >= row.selected_count) {
     await enqueueStudioNotification(client, row.booking_id, 'edited_photos_ready', galleryId);
@@ -364,9 +368,9 @@ async function assertPhotoSelectionSubmitted(client: PoolClient, galleryId: stri
   if (!row) throw AppError.notFound('Studio gallery not found');
   if (!row.selection_submitted_at) throw AppError.conflict('Customer photo selections must be submitted before editing begins');
 }
-export async function deleteStudioGalleryEdit(galleryId: string, editId: string): Promise<boolean> {
+export async function deleteStudioGalleryEdit(galleryId: string, editId: string, includeTest = false): Promise<boolean> {
   return withTransaction(async (client) => {
-    const gallery = await client.query('SELECT id FROM studio_booking_galleries WHERE id = $1 FOR UPDATE', [galleryId]);
+    const gallery = await client.query(`SELECT g.id FROM studio_booking_galleries g JOIN studio_bookings b ON b.id=g.booking_id WHERE g.id = $1 ${includeTest ? '' : 'AND b.is_test=false'} FOR UPDATE OF g`, [galleryId]);
     if (!gallery.rows.length) return false;
     const result = await client.query('DELETE FROM studio_gallery_edits WHERE gallery_id = $1 AND id = $2 RETURNING id', [galleryId, editId]);
     if (!result.rows.length) return false;

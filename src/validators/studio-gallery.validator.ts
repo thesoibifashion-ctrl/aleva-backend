@@ -17,6 +17,7 @@ export const updateStudioBookingGallerySchema = z.object({
   status: galleryStatus.optional(),
 }).refine((value) => Object.keys(value).length > 0, 'At least one gallery field is required');
 export const studioGalleryQuerySchema = z.object({
+  includeTest: z.enum(['true', 'false']).optional().transform((value) => value === 'true'),
   status: galleryStatus.optional(),
   bookingId: z.string().uuid().optional(),
   q: z.string().trim().max(200).optional(),

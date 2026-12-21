@@ -1275,3 +1275,8 @@ The backend exposes Google Sign-In as a backend-owned authorization-code flow at
 - `http://localhost:5173`
 
 The required Authorized redirect URI is the value of `GOOGLE_OAUTH_REDIRECT_URI`. The current local configuration is `http://localhost:5001/api/auth/google/callback`. For production, set this variable to `https://<public-backend-host>/api/auth/google/callback` and add that exact URL in Google Cloud Console; replace the host with the actual public API hostname and keep it identical to the backend setting. The callback is on the backend, not either Netlify site. The Studio Calendar integration has a separate callback controlled by `GOOGLE_CALENDAR_OAUTH_REDIRECT_URI` and is not the sign-in callback.
+# Booking test records
+
+Photography (`studio_bookings`) and shared-service (`service_bookings`) records expose `isTest` in booking responses. New records default to `false`; creation requests may explicitly provide a boolean. Existing rows are marked `true` by migration `060_booking_test_flag.sql`, with all other booking and related data preserved.
+
+Operational booking and booking-gallery lists, availability and calendar capacity exclude test records. Admin photography and shared-service booking lists, plus admin Studio gallery listing/detail and management routes, accept `includeTest=true` to inspect associated test records. Customer-facing booking and gallery detail routes exclude them. Payment callbacks continue to process existing transactions by reference.

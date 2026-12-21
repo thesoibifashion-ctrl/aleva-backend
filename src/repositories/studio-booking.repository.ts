@@ -24,7 +24,7 @@ async function getPhotographyDepositPercentage(client: PoolClient): Promise<numb
   return percentage;
 }
 
-const bookingSelect = `SELECT b.id, b.booking_reference, b.status, b.submitted_at, b.customer_id,
+const bookingSelect = `SELECT b.id, b.is_test, b.booking_reference, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
   b.number_of_people, b.special_requests, b.additional_notes, b.items, b.booking_total,
@@ -142,6 +142,7 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
   });
   return {
     id: row['id'] as string,
+    isTest: Boolean(row['is_test']),
     bookingReference: row['booking_reference'] as string,
     status: row['status'] as StudioBooking['status'],
     submittedAt: dateTime(row['submitted_at']),
@@ -227,10 +228,10 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
     updatedAt: new Date(row['updated_at'] as string | Date).toISOString(),
   };
 }
-async function loadBooking(client: PoolClient | typeof pool, id: string, customerId: string, submittedOnly = false): Promise<StudioBooking | null> {
+async function loadBooking(client: PoolClient | typeof pool, id: string, customerId: string, submittedOnly = false, includeTest = false): Promise<StudioBooking | null> {
   const result = await client.query(`${bookingSelect}
-    WHERE b.id = $1 AND b.customer_id = $2 ${submittedOnly ? "AND b.submitted_at IS NOT NULL" : "AND b.status = 'draft'"}`,
-  [id, customerId]);
+    WHERE b.id = $1 AND b.customer_id = $2 AND ($3::boolean OR b.is_test = false) ${submittedOnly ? "AND b.submitted_at IS NOT NULL" : "AND b.status = 'draft'"}`,
+  [id, customerId, includeTest]);
   return result.rows[0] ? mapBooking(result.rows[0] as Record<string, unknown>) : null;
 }
 async function syncDraftInspirations(client: PoolClient, bookingId: string, ids: string[]): Promise<void> {
@@ -452,7 +453,7 @@ function makeupSchedule(bookingDate: string, photoshootStart: string, makeupDura
 
 export async function createStudioBookingDraft(customerId: string): Promise<StudioBooking> {
   const result = await pool.query("INSERT INTO studio_bookings (customer_id, status) VALUES ($1, 'draft') RETURNING id", [customerId]);
-  const booking = await loadBooking(pool, (result.rows[0] as { id: string }).id, customerId);
+  const booking = await loadBooking(pool, (result.rows[0] as { id: string }).id, customerId, false, true);
   if (!booking) throw new Error('Created Studio booking draft was not found');
   return booking;
 }
@@ -496,16 +497,16 @@ export async function createDirectStudioBooking(
     }
 
     const makeup = makeupSchedule(input.bookingDate, input.bookedStartTime, catalog.makeupDurationMinutes);
-    await client.query(`INSERT INTO studio_bookings (
-        id, customer_id, status, service_id, booking_date, booked_start_time, booked_end_time,
+  await client.query(`INSERT INTO studio_bookings (
+        id, customer_id, status, is_test, service_id, booking_date, booked_start_time, booked_end_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, submitted_at,
         items, booking_total, makeup_start_date, makeup_start_time, makeup_end_date, makeup_end_time,
         pricing_option_id, pricing_package_id, pricing_addon_ids,
         shoot_cost_snapshot, initial_deposit_required, included_photo_allowance_snapshot,
         additional_photo_rate_snapshot
-      ) VALUES ($1, $2, 'pending_review', $3, $4::date, $5::time, $6::time, $7, $8, $9, $10, $11, $12,
-        now(), $13::jsonb, $14, $15::date, $16::time, $17::date, $18::time, $19, $20, $21::jsonb, $14, $22, $23, $24)`, [
-      bookingId, customerId, input.serviceId, input.bookingDate, input.bookedStartTime, endTime,
+      ) VALUES ($1, $2, 'pending_review', $3, $4, $5::date, $6::time, $7::time, $8, $9, $10, $11, $12, $13,
+        now(), $14::jsonb, $15, $16::date, $17::time, $18::date, $19::time, $20, $21, $22::jsonb, $15, $23, $24, $25)`, [
+      bookingId, customerId, input.isTest ?? false, input.serviceId, input.bookingDate, input.bookedStartTime, endTime,
       input.preferredLocation, input.numberOfPeople, input.specialRequests ?? null, input.additionalNotes ?? null,
       input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
@@ -514,7 +515,7 @@ export async function createDirectStudioBooking(
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     await syncBookingMoods(client, bookingId, input.moodIds);
-    const booking = await loadBooking(client, bookingId, customerId, true);
+    const booking = await loadBooking(client, bookingId, customerId, true, true);
     if (!booking) throw new Error('Created Studio booking was not found');
     await client.query('COMMIT');
     return booking;
@@ -535,7 +536,7 @@ export async function updateSubmittedStudioBooking(
     const currentResult = await client.query(`SELECT service_id, booking_date, booked_start_time,
         preferred_location, number_of_people, special_requests, additional_notes, email, phone_number, items,
         pricing_option_id, pricing_package_id, pricing_addon_ids
-      FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
+      FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND is_test = false AND submitted_at IS NOT NULL FOR UPDATE`, [id, customerId]);
     const current = currentResult.rows[0] as Record<string, unknown> | undefined;
     if (!current) { await client.query('ROLLBACK'); return null; }
 
@@ -641,19 +642,19 @@ export async function updateSubmittedStudioBooking(
 }
 
 export async function listStudioBookingDrafts(customerId: string): Promise<StudioBooking[]> {
-  const result = await pool.query("SELECT id FROM studio_bookings WHERE customer_id = $1 AND status = 'draft' ORDER BY updated_at DESC", [customerId]);
+  const result = await pool.query("SELECT id FROM studio_bookings WHERE is_test = false AND customer_id = $1 AND status = 'draft' ORDER BY updated_at DESC", [customerId]);
   const bookings = await Promise.all((result.rows as { id: string }[]).map((row) => loadBooking(pool, row.id, customerId)));
   return bookings.filter((booking): booking is StudioBooking => booking !== null);
 }
 export async function findStudioBookingDraft(id: string, customerId: string): Promise<StudioBooking | null> {
   return loadBooking(pool, id, customerId);
 }
-export async function findSubmittedStudioBooking(id: string, customerId: string): Promise<StudioBooking | null> {
-  return loadBooking(pool, id, customerId, true);
+export async function findSubmittedStudioBooking(id: string, customerId: string, includeTest = false): Promise<StudioBooking | null> {
+  return loadBooking(pool, id, customerId, true, includeTest);
 }
 export async function listCustomerSubmittedStudioBookings(customerId: string): Promise<StudioBooking[]> {
   const result = await pool.query(`SELECT id FROM studio_bookings
-    WHERE customer_id = $1 AND submitted_at IS NOT NULL
+    WHERE is_test = false AND customer_id = $1 AND submitted_at IS NOT NULL
     ORDER BY booking_date DESC, booked_start_time ASC, submitted_at DESC`, [customerId]);
   const ids = (result.rows as { id: string }[]).map((row) => row.id);
   if (!ids.length) return [];
@@ -661,12 +662,13 @@ export async function listCustomerSubmittedStudioBookings(customerId: string): P
     ORDER BY array_position($1::uuid[], b.id)`, [ids, customerId]);
   return (bookings.rows as Record<string, unknown>[]).map(mapBooking);
 }
-export async function findSubmittedStudioBookingAdmin(id: string, clientOrPool: PoolClient | typeof pool = pool): Promise<StudioBooking | null> {
-  const result = await clientOrPool.query(`${bookingSelect} WHERE b.id = $1 AND b.submitted_at IS NOT NULL`, [id]);
+export async function findSubmittedStudioBookingAdmin(id: string, clientOrPool: PoolClient | typeof pool | undefined = pool, includeTest = false): Promise<StudioBooking | null> {
+  const result = await (clientOrPool ?? pool).query(`${bookingSelect} WHERE b.id = $1 AND b.submitted_at IS NOT NULL ${includeTest ? '' : 'AND b.is_test = false'}`, [id]);
   return result.rows[0] ? mapBooking(result.rows[0] as Record<string, unknown>) : null;
 }
 export async function listSubmittedStudioBookingsAdmin(filters: AdminStudioBookingFilters): Promise<StudioBooking[]> {
   const clauses = ['b.submitted_at IS NOT NULL'];
+  if (!filters.includeTest) clauses.push('b.is_test = false');
   const values: unknown[] = [];
   const add = (clause: string, value: unknown) => { values.push(value); clauses.push(clause.replace('?', `$${values.length}`)); };
   if (filters.status) add('b.status = ?', filters.status);
@@ -912,10 +914,11 @@ export async function decideStudioBookingPayment(
 }
 
 export async function findStudioPaystackPaymentByReference(reference: string): Promise<{
-  id: string; bookingId: string; amount: number; status: StudioBookingPayment['paymentStatus'];
+  id: string; bookingId: string; amount: number; status: StudioBookingPayment['paymentStatus']; isTest: boolean;
 }> {
-  const result = await pool.query(`SELECT id, booking_id, amount, payment_status
-    FROM studio_booking_payments WHERE payment_reference = $1 AND payment_method = 'paystack'`, [reference]);
+  const result = await pool.query(`SELECT p.id, p.booking_id, b.is_test, p.amount, p.payment_status
+    FROM studio_booking_payments p JOIN studio_bookings b ON b.id=p.booking_id
+    WHERE p.payment_reference = $1 AND p.payment_method = 'paystack'`, [reference]);
   const row = result.rows[0] as Record<string, unknown> | undefined;
   if (!row) throw AppError.notFound('Studio payment reference not found');
   return {
@@ -923,6 +926,7 @@ export async function findStudioPaystackPaymentByReference(reference: string): P
     bookingId: row['booking_id'] as string,
     amount: Number(row['amount']),
     status: row['payment_status'] as StudioBookingPayment['paymentStatus'],
+    isTest: Boolean(row['is_test']),
   };
 }
 
@@ -968,11 +972,12 @@ export async function updateStudioBookingDraft(id: string, customerId: string, i
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const currentResult = await client.query("SELECT service_id, availability_date_id FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND status = 'draft' FOR UPDATE", [id, customerId]);
+    const currentResult = await client.query("SELECT service_id, availability_date_id FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND is_test = false AND status = 'draft' FOR UPDATE", [id, customerId]);
     if (!currentResult.rows[0]) { await client.query('ROLLBACK'); return null; }
     const currentServiceId = (currentResult.rows[0] as { service_id: string | null }).service_id;
     const previousDateId = (currentResult.rows[0] as { availability_date_id: string | null }).availability_date_id;
     const columns: Record<string, string> = {
+      isTest: 'is_test',
       serviceId: 'service_id', bookingDate: 'booking_date', bookedStartTime: 'booked_start_time',
       availabilityDateId: 'availability_date_id', availabilitySlotId: 'availability_slot_id',
       preferredLocation: 'preferred_location', numberOfPeople: 'number_of_people', specialRequests: 'special_requests', additionalNotes: 'additional_notes',
@@ -1030,7 +1035,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const draftResult = await client.query('SELECT * FROM studio_bookings WHERE id = $1 AND customer_id = $2 FOR UPDATE', [id, customerId]);
+    const draftResult = await client.query('SELECT * FROM studio_bookings WHERE id = $1 AND customer_id = $2 AND is_test = false FOR UPDATE', [id, customerId]);
     if (!draftResult.rows[0]) { await client.query('ROLLBACK'); return null; }
     const draft = draftResult.rows[0] as Record<string, unknown>;
     if (draft['submitted_at']) {

@@ -50,55 +50,55 @@ export async function submitMyStudioGallerySelections(customerId: string, id: st
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function getManagedStudioGallery(id: string) {
+export async function getManagedStudioGallery(id: string, includeTest = false) {
   try {
-    const gallery = await findStudioGallery(id);
+    const gallery = await findStudioGallery(id, includeTest);
     if (!gallery) throw AppError.notFound('Studio gallery not found');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function createManagedStudioGallery(input: CreateStudioBookingGalleryInput) {
+export async function createManagedStudioGallery(input: CreateStudioBookingGalleryInput, includeTest = false) {
   try {
-    const gallery = await createStudioGallery(input);
+    const gallery = await createStudioGallery(input, includeTest);
     if (!gallery) throw AppError.notFound('Submitted Studio booking not found');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function updateManagedStudioGallery(id: string, input: UpdateStudioBookingGalleryInput) {
+export async function updateManagedStudioGallery(id: string, input: UpdateStudioBookingGalleryInput, includeTest = false) {
   try {
-    const gallery = await updateStudioGallery(id, input);
+    const gallery = await updateStudioGallery(id, input, includeTest);
     if (!gallery) throw AppError.notFound('Studio gallery not found');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function addManagedStudioGalleryPhotos(id: string, photos: CreateStudioGalleryPhotoInput[]) {
+export async function addManagedStudioGalleryPhotos(id: string, photos: CreateStudioGalleryPhotoInput[], includeTest = false) {
   try {
-    const gallery = await addStudioGalleryPhotos(id, photos);
+    const gallery = await addStudioGalleryPhotos(id, photos, includeTest);
     if (!gallery) throw AppError.notFound('Studio gallery not found');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function removeManagedStudioGalleryPhoto(galleryId: string, photoId: string) {
+export async function removeManagedStudioGalleryPhoto(galleryId: string, photoId: string, includeTest = false) {
   try {
-    if (!await deleteStudioGalleryPhoto(galleryId, photoId)) throw AppError.notFound('Original photograph not found in this gallery');
+    if (!await deleteStudioGalleryPhoto(galleryId, photoId, includeTest)) throw AppError.notFound('Original photograph not found in this gallery');
   } catch (error) { return galleryError(error); }
 }
-export async function addManagedStudioGalleryEdit(galleryId: string, input: CreateStudioGalleryEditInput) {
+export async function addManagedStudioGalleryEdit(galleryId: string, input: CreateStudioGalleryEditInput, includeTest = false) {
   try {
-    const gallery = await createStudioGalleryEdit(galleryId, input);
+    const gallery = await createStudioGalleryEdit(galleryId, input, includeTest);
     if (!gallery) throw AppError.notFound('Studio gallery not found');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function updateManagedStudioGalleryEdit(galleryId: string, editId: string, input: UpdateStudioGalleryEditInput) {
+export async function updateManagedStudioGalleryEdit(galleryId: string, editId: string, input: UpdateStudioGalleryEditInput, includeTest = false) {
   try {
-    const gallery = await updateStudioGalleryEdit(galleryId, editId, input);
+    const gallery = await updateStudioGalleryEdit(galleryId, editId, input, includeTest);
     if (!gallery) throw AppError.notFound('Edited photograph not found in this gallery');
     return gallery;
   } catch (error) { return galleryError(error); }
 }
-export async function removeManagedStudioGalleryEdit(galleryId: string, editId: string) {
+export async function removeManagedStudioGalleryEdit(galleryId: string, editId: string, includeTest = false) {
   try {
-    if (!await deleteStudioGalleryEdit(galleryId, editId)) throw AppError.notFound('Edited photograph not found in this gallery');
+    if (!await deleteStudioGalleryEdit(galleryId, editId, includeTest)) throw AppError.notFound('Edited photograph not found in this gallery');
   } catch (error) { return galleryError(error); }
 }

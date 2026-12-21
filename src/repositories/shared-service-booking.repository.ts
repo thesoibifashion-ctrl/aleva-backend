@@ -57,7 +57,7 @@ async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise
   finally { client.release(); }
 }
 
-const bookingSelect = `SELECT b.id, b.booking_reference, b.service_id, b.service_type, b.status,
+const bookingSelect = `SELECT b.id, b.is_test, b.booking_reference, b.service_id, b.service_type, b.status,
     b.booking_date, b.start_time, b.end_time, b.number_of_people, b.duration_hours, b.rental_quantity,
     b.items, b.booking_total, b.initial_deposit_required, b.notes, b.location, b.special_requests,
     COALESCE(b.contact_name, customer.full_name) AS contact_name,
@@ -95,7 +95,7 @@ function mapBooking(row: Record<string, unknown>): SharedServiceBooking {
   const total = Number(row['booking_total']);
   const financialSummary = calculateSharedServiceFinancialSummary(total, Number(row['initial_deposit_required']), payments);
   return {
-    id: row['id'] as string, bookingReference: row['booking_reference'] as string,
+    id: row['id'] as string, isTest: Boolean(row['is_test']), bookingReference: row['booking_reference'] as string,
     type: row['service_type'] as SharedServiceType, serviceId: row['service_id'] as string,
     name: row['contact_name'] as string, email: row['contact_email'] as string,
     phone: (row['contact_phone'] as string | null) ?? null,
@@ -113,10 +113,11 @@ function mapBooking(row: Record<string, unknown>): SharedServiceBooking {
     createdAt: timestamp(row['created_at']), updatedAt: timestamp(row['updated_at']),
   };
 }
-async function loadBooking(client: PoolClient | typeof pool, id: string, customerId?: string, type?: SharedServiceType): Promise<SharedServiceBooking | null> {
+async function loadBooking(client: PoolClient | typeof pool, id: string, customerId?: string, type?: SharedServiceType, includeTest = false): Promise<SharedServiceBooking | null> {
   const values: unknown[] = [id]; const clauses = ['b.id = $1'];
   if (customerId) { values.push(customerId); clauses.push(`b.customer_id = $${values.length}`); }
   if (type) { values.push(type); clauses.push(`b.service_type = $${values.length}`); }
+  if (!includeTest) clauses.push('b.is_test = false');
   const result = await client.query(`${bookingSelect} WHERE ${clauses.join(' AND ')}`, values);
   return result.rows[0] ? mapBooking(result.rows[0] as Record<string, unknown>) : null;
 }
@@ -187,11 +188,11 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
 
     const overlapResult = type === 'rentals'
       ? await client.query(`SELECT start_time, end_time, rental_quantity FROM service_bookings
-          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date
+          WHERE is_test = false AND service_id = $1 AND service_type = $2 AND booking_date = $3::date
             AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
         [input.serviceId, type, bookingDate, startTime, endTime])
       : await client.query(`SELECT COUNT(*)::int AS count FROM service_bookings
-          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date
+          WHERE is_test = false AND service_id = $1 AND service_type = $2 AND booking_date = $3::date
             AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
         [input.serviceId, type, bookingDate, startTime, endTime]);
     if (type === 'rentals') {
@@ -224,17 +225,17 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
     if (!profile) throw AppError.notFound('Customer profile not found');
     const id = randomUUID(); const reference = `ALEVA-SERVICE-${id.replaceAll('-', '').toUpperCase()}`;
     const inserted = await client.query(`INSERT INTO service_bookings (
-        id, booking_reference, customer_id, service_id, service_type, availability_date_id, availability_slot_id,
+        id, booking_reference, customer_id, service_id, service_type, is_test, availability_date_id, availability_slot_id,
         booking_date, start_time, end_time, number_of_people, duration_hours, rental_quantity,
         items, booking_total, initial_deposit_required, notes, contact_name, contact_email, contact_phone, location, special_requests
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::date,$9::time,$10::time,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
+      ) VALUES ($1,$2,$3,$4,$5,$23,$6,$7,$8::date,$9::time,$10::time,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20,$21,$22)
       RETURNING id`, [id, reference, customerId, input.serviceId, type, availabilityDateId,
       input.availabilitySlotId ?? null,
       bookingDate, startTime, endTime, numberOfPeople, durationHours, rentalQuantity, JSON.stringify(priced.items), priced.total,
       priced.initialDeposit, input.notes ?? null, input.name ?? profile.full_name, input.email ?? profile.email,
-      input.phone ?? profile.phone, input.location ?? null, input.specialRequests ?? null]);
+      input.phone ?? profile.phone, input.location ?? null, input.specialRequests ?? null, input.isTest ?? false]);
     if (!inserted.rows[0]) throw new AppError('Could not create service booking');
-    return loadBooking(client, id, customerId, type);
+    return loadBooking(client, id, customerId, type, true);
   });
 }
 
@@ -245,7 +246,7 @@ export async function updateCustomerSharedServiceBooking(type: SharedServiceType
         b.number_of_people, b.duration_hours, b.rental_quantity, b.availability_slot_id, b.notes,
         b.items, b.contact_name, b.contact_email, b.contact_phone, b.location, b.special_requests, s.starting_price
       FROM service_bookings b JOIN shared_services s ON s.id = b.service_id AND s.service_type = b.service_type
-      WHERE b.id = $1 AND b.customer_id = $2 AND b.service_type = $3 FOR UPDATE OF b`, [bookingId, customerId, type]);
+      WHERE b.id = $1 AND b.customer_id = $2 AND b.service_type = $3 AND b.is_test = false FOR UPDATE OF b`, [bookingId, customerId, type]);
     const current = currentResult.rows[0] as Record<string, unknown> | undefined;
     if (!current) return null;
     if (current['status'] !== 'pending_review') throw AppError.conflict('Only pending service bookings can be edited');
@@ -314,11 +315,11 @@ export async function updateCustomerSharedServiceBooking(type: SharedServiceType
 
     const overlapResult = type === 'rentals'
       ? await client.query(`SELECT start_time, end_time, rental_quantity FROM service_bookings
-          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
+          WHERE is_test = false AND service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
             AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
         [serviceId, type, bookingDate, startTime, endTime, bookingId])
       : await client.query(`SELECT COUNT(*)::int AS count FROM service_bookings
-          WHERE service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
+          WHERE is_test = false AND service_id = $1 AND service_type = $2 AND booking_date = $3::date AND id <> $6
             AND status <> 'cancelled' AND start_time < $5::time AND end_time > $4::time`,
         [serviceId, type, bookingDate, startTime, endTime, bookingId]);
     if (type === 'rentals') {
@@ -357,26 +358,26 @@ export async function updateCustomerSharedServiceBooking(type: SharedServiceType
       input.phone === undefined ? current['contact_phone'] : input.phone,
       input.location === undefined ? current['location'] : input.location,
       input.specialRequests === undefined ? current['special_requests'] : input.specialRequests]);
-    return loadBooking(client, bookingId, customerId, type);
+    return loadBooking(client, bookingId, customerId, type, false);
   });
 }
 
 export async function listCustomerSharedServiceBookings(customerId: string, type: SharedServiceType): Promise<SharedServiceBooking[]> {
-  const result = await pool.query(`SELECT b.id FROM service_bookings b WHERE b.customer_id = $1 AND b.service_type = $2
+  const result = await pool.query(`SELECT b.id FROM service_bookings b WHERE b.is_test = false AND b.customer_id = $1 AND b.service_type = $2
     ORDER BY b.created_at DESC`, [customerId, type]);
   const rows = await Promise.all((result.rows as { id: string }[]).map((row) => loadBooking(pool, row.id, customerId, type)));
   return rows.filter((row): row is SharedServiceBooking => row !== null);
 }
 export async function findCustomerSharedServiceBooking(customerId: string, type: SharedServiceType, id: string): Promise<SharedServiceBooking | null> {
-  return loadBooking(pool, id, customerId, type);
+  return loadBooking(pool, id, customerId, type, false);
 }
-export async function listAdminSharedServiceBookings(type: SharedServiceType): Promise<SharedServiceBooking[]> {
-  const result = await pool.query('SELECT id FROM service_bookings WHERE service_type = $1 ORDER BY created_at DESC', [type]);
-  const rows = await Promise.all((result.rows as { id: string }[]).map((row) => loadBooking(pool, row.id, undefined, type)));
+export async function listAdminSharedServiceBookings(type: SharedServiceType, includeTest = false): Promise<SharedServiceBooking[]> {
+  const result = await pool.query(`SELECT id FROM service_bookings WHERE service_type = $1 ${includeTest ? '' : 'AND is_test = false'} ORDER BY created_at DESC`, [type]);
+  const rows = await Promise.all((result.rows as { id: string }[]).map((row) => loadBooking(pool, row.id, undefined, type, includeTest)));
   return rows.filter((row): row is SharedServiceBooking => row !== null);
 }
-export async function findAdminSharedServiceBooking(type: SharedServiceType, id: string): Promise<SharedServiceBooking | null> {
-  return loadBooking(pool, id, undefined, type);
+export async function findAdminSharedServiceBooking(type: SharedServiceType, id: string, includeTest = false): Promise<SharedServiceBooking | null> {
+  return loadBooking(pool, id, undefined, type, includeTest);
 }
 
 export interface SharedServicePaymentAttempt { id: string; reference: string; amount: number; customerEmail: string }
@@ -415,7 +416,7 @@ export async function createSharedServiceTransferPayment(type: SharedServiceType
   return transaction(async (client) => {
     const payment = await createAttempt(client, type, bookingId, customerId, 'bank_transfer', input.amount, 'pending_approval', input);
     if (!payment) return null;
-    return loadBooking(client, bookingId, customerId, type);
+    return loadBooking(client, bookingId, customerId, type, false);
   });
 }
 export async function createSharedServicePaystackPaymentAttempt(type: SharedServiceType, bookingId: string, customerId: string, amount?: number): Promise<SharedServicePaymentAttempt | null> {
@@ -441,9 +442,9 @@ export async function saveSharedServicePaystackInitialization(paymentId: string,
 }
 
 export async function findSharedServicePaystackPaymentByReference(reference: string): Promise<{
-  id: string; bookingId: string; type: SharedServiceType; amount: number; status: SharedServicePayment['paymentStatus'];
+  id: string; bookingId: string; type: SharedServiceType; amount: number; status: SharedServicePayment['paymentStatus']; isTest: boolean;
 } | null> {
-  const result = await pool.query(`SELECT p.id, p.booking_id, b.service_type, p.amount, p.payment_status
+  const result = await pool.query(`SELECT p.id, p.booking_id, b.service_type, b.is_test, p.amount, p.payment_status
     FROM service_booking_payments p JOIN service_bookings b ON b.id = p.booking_id
     WHERE p.payment_reference = $1 AND p.payment_method = 'paystack'`, [reference]);
   const row = result.rows[0] as Record<string, unknown> | undefined;
@@ -451,6 +452,7 @@ export async function findSharedServicePaystackPaymentByReference(reference: str
     id: row['id'] as string, bookingId: row['booking_id'] as string,
     type: row['service_type'] as SharedServiceType, amount: Number(row['amount']),
     status: row['payment_status'] as SharedServicePayment['paymentStatus'],
+    isTest: Boolean(row['is_test']),
   } : null;
 }
 export async function completeSharedServicePaystackPayment(reference: string, outcome: 'paid' | 'failed', verifiedAmount?: number): Promise<{
@@ -504,12 +506,12 @@ export async function decideAdminSharedServicePayment(type: SharedServiceType, b
         reviewed_by = $2, reviewed_at = now(), approved_at = NULL, payment_rejection_reason = $3
         WHERE id = $1 AND payment_status = 'pending_approval'`, [paymentId, reviewerId, decision.paymentRejectionReason]);
     }
-    return loadBooking(client, bookingId, undefined, type);
+    return loadBooking(client, bookingId, undefined, type, false);
   });
 }
 
 export async function updateAdminSharedServiceBookingStatus(type: SharedServiceType, bookingId: string,
   status: SharedServiceBooking['status']): Promise<SharedServiceBooking | null> {
   const result = await pool.query('UPDATE service_bookings SET status = $3 WHERE id = $1 AND service_type = $2 RETURNING id', [bookingId, type, status]);
-  return result.rows[0] ? loadBooking(pool, bookingId, undefined, type) : null;
+  return result.rows[0] ? loadBooking(pool, bookingId, undefined, type, false) : null;
 }

@@ -9,11 +9,11 @@ async function claimNotifications(limit = 20): Promise<OutboxRow[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const selected = await client.query(`SELECT id, recipient_email, notification_type, idempotency_key, payload
-      FROM studio_notification_outbox
-      WHERE ((status IN ('pending', 'retrying') AND next_attempt_at <= now())
-        OR (status = 'sending' AND locked_at < now() - interval '5 minutes'))
-      ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1`, [limit]);
+    const selected = await client.query(`SELECT o.id, o.recipient_email, o.notification_type, o.idempotency_key, o.payload
+      FROM studio_notification_outbox o JOIN studio_bookings b ON b.id=o.booking_id AND b.is_test=false
+      WHERE ((o.status IN ('pending', 'retrying') AND o.next_attempt_at <= now())
+        OR (o.status = 'sending' AND o.locked_at < now() - interval '5 minutes'))
+      ORDER BY o.created_at FOR UPDATE OF o SKIP LOCKED LIMIT $1`, [limit]);
     const rows = selected.rows as OutboxRow[];
     if (rows.length) await client.query(`UPDATE studio_notification_outbox SET status = 'sending', locked_at = now()
       WHERE id = ANY($1::uuid[])`, [rows.map((row) => row.id)]);
@@ -59,6 +59,7 @@ export async function processStudioEmailOutbox(): Promise<void> {
 export async function retryStudioNotification(id: string): Promise<boolean> {
   const result = await pool.query(`UPDATE studio_notification_outbox SET status = 'pending', retry_count = 0,
     next_attempt_at = now(), last_error = NULL, locked_at = NULL
-    WHERE id = $1 AND status = 'failed' RETURNING id`, [id]);
+    WHERE id = $1 AND status = 'failed' AND EXISTS (SELECT 1 FROM studio_bookings b
+      JOIN studio_notification_outbox o ON o.booking_id=b.id WHERE o.id=$1 AND b.is_test=false) RETURNING id`, [id]);
   return result.rowCount === 1;
 }

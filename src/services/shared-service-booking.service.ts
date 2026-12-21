@@ -66,12 +66,12 @@ export async function initializeCustomerSharedPaystack(type: SharedServiceType, 
     return payment;
   } catch (error) { return handle(error, 'paymentReference'); }
 }
-export async function listManagedSharedBookings(type: SharedServiceType) {
-  try { return await listAdminSharedServiceBookings(type); } catch (error) { return handle(error); }
+export async function listManagedSharedBookings(type: SharedServiceType, includeTest = false) {
+  try { return await listAdminSharedServiceBookings(type, includeTest); } catch (error) { return handle(error); }
 }
-export async function getManagedSharedBooking(type: SharedServiceType, id: string) {
+export async function getManagedSharedBooking(type: SharedServiceType, id: string, includeTest = false) {
   try {
-    const booking = await findAdminSharedServiceBooking(type, id);
+    const booking = await findAdminSharedServiceBooking(type, id, includeTest);
     if (!booking) throw AppError.notFound('Service booking not found');
     return booking;
   } catch (error) { return handle(error); }

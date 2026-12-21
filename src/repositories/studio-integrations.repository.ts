@@ -12,11 +12,11 @@ async function bookingNotificationSnapshot(client: PoolClient, bookingId: string
       'ST-' || upper(left(replace(b.id::text, '-', ''), 10)) AS booking_reference,
       b.booking_date::text AS booking_date,
       to_char(b.booked_start_time, 'HH24:MI') AS start_time, to_char(b.booked_end_time, 'HH24:MI') AS end_time,
-      b.preferred_location, b.number_of_people, b.special_requests, b.additional_notes, b.booking_total,
+      b.preferred_location, b.number_of_people, b.special_requests, b.additional_notes, b.booking_total, b.is_test,
       p.full_name AS customer_name, p.email AS customer_email, p.phone AS customer_phone,
       s.name AS service_name
     FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
-    LEFT JOIN studio_services s ON s.id = b.service_id WHERE b.id = $1`, [bookingId]);
+    LEFT JOIN studio_services s ON s.id = b.service_id WHERE b.id = $1 AND b.is_test = false`, [bookingId]);
   return result.rows[0] as Record<string, unknown> | undefined ?? null;
 }
 
@@ -57,6 +57,8 @@ export async function enqueueStudioCalendarSync(
   bookingId: string,
   operation: 'create' | 'update' | 'cancel',
 ): Promise<void> {
+  const booking = await client.query('SELECT is_test FROM studio_bookings WHERE id = $1', [bookingId]);
+  if ((booking.rows[0] as { is_test?: boolean } | undefined)?.is_test) return;
   const eventId = `aleva${bookingId.replaceAll('-', '').toLowerCase()}`;
   if (operation === 'create') {
     await client.query(`INSERT INTO studio_booking_calendar_sync (booking_id, calendar_id, event_id, operation, status)

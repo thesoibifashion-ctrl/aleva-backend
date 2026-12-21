@@ -53,19 +53,19 @@ export async function listSharedServiceAvailability(
       to_char(d.availability_date, 'YYYY-MM-DD') AS availability_date, d.is_open AS date_is_open, d.notes,
       a.id AS slot_id, a.start_time, a.end_time, a.capacity, a.is_open AS slot_is_open,
       s.available_quantity,
-      (SELECT COUNT(*)::int FROM service_bookings b WHERE b.service_id = d.service_id
+      (SELECT COUNT(*)::int FROM service_bookings b WHERE b.is_test = false AND b.service_id = d.service_id
         AND b.service_type = d.service_type AND b.booking_date = d.availability_date
         AND b.status <> 'cancelled' AND b.start_time < a.end_time AND b.end_time > a.start_time) AS booked_count,
       (SELECT COALESCE(MAX(occupied_quantity), 0) FROM (
         SELECT SUM(delta) OVER (ORDER BY event_time, event_order ROWS UNBOUNDED PRECEDING) AS occupied_quantity
         FROM (
           SELECT GREATEST(b.start_time, a.start_time) AS event_time, b.rental_quantity AS delta, 1 AS event_order
-          FROM service_bookings b WHERE b.service_id = d.service_id AND b.service_type = 'rentals'
+          FROM service_bookings b WHERE b.is_test = false AND b.service_id = d.service_id AND b.service_type = 'rentals'
             AND b.booking_date = d.availability_date AND b.status <> 'cancelled'
             AND b.start_time < a.end_time AND b.end_time > a.start_time
           UNION ALL
           SELECT LEAST(b.end_time, a.end_time) AS event_time, -b.rental_quantity AS delta, 0 AS event_order
-          FROM service_bookings b WHERE b.service_id = d.service_id AND b.service_type = 'rentals'
+          FROM service_bookings b WHERE b.is_test = false AND b.service_id = d.service_id AND b.service_type = 'rentals'
             AND b.booking_date = d.availability_date AND b.status <> 'cancelled'
             AND b.start_time < a.end_time AND b.end_time > a.start_time
         ) events

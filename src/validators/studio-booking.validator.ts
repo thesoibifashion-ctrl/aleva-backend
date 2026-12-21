@@ -9,6 +9,7 @@ const uniqueUuidArray = z.array(z.string().uuid()).max(100).default([])
   .refine((ids) => new Set(ids).size === ids.length, 'IDs must not contain duplicates');
 
 export const createDirectStudioBookingSchema = z.object({
+  isTest: z.boolean().optional(),
   paymentMethod: z.enum(['bank_transfer', 'paystack']).optional(),
   paymentAmount: z.number().finite().optional(),
   serviceId: z.string().uuid(),
@@ -75,6 +76,7 @@ export const studioBookingPaymentDecisionSchema = z.discriminatedUnion('paymentS
 ]);
 
 export const updateStudioBookingDraftSchema = z.object({
+  isTest: z.boolean().optional(),
   serviceId: z.string().uuid().nullable().optional(),
   bookingDate: bookingDateSchema.nullable().optional(),
   bookedStartTime: bookingStartTimeSchema.nullable().optional(),

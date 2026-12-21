@@ -92,7 +92,7 @@ export async function listAdminStudioBookings(req: MaybeAuthenticatedRequest, re
   } catch (error) { next(error); }
 }
 export async function getAdminStudioBooking(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-  try { sendSuccess(res, 'Studio booking retrieved', await getSubmittedStudioBookingAdmin(req.params['id'] as string)); } catch (error) { next(error); }
+  try { sendSuccess(res, 'Studio booking retrieved', await getSubmittedStudioBookingAdmin(req.params['id'] as string, req.query['includeTest'] === 'true')); } catch (error) { next(error); }
 }
 export async function updateAdminStudioBookingStatus(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {

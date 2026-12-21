@@ -38,7 +38,7 @@ export async function initializeSharedServicePaystack(type: SharedServiceType, b
 export async function verifySharedServicePaystack(reference: string) {
   const payment = await findSharedServicePaystackPaymentByReference(reference);
   if (!payment) throw AppError.notFound('Service payment reference not found');
-  if (payment.status === 'paid') return { paymentId: payment.id, bookingId: payment.bookingId,
+  if (payment.status === 'paid') return { paymentId: payment.id, ...(payment.isTest ? {} : { bookingId: payment.bookingId }),
     paymentStatus: 'paid' as const, amount: payment.amount, currency: 'NGN' as const };
   const response = await paystack.get<{ status: boolean; data: Transaction }>(`/transaction/verify/${encodeURIComponent(reference)}`);
   if (!response.data.status) throw AppError.badRequest('Paystack verification request failed');
@@ -52,14 +52,14 @@ export async function verifySharedServicePaystack(reference: string) {
   }
   if (tx.status === 'success') {
     const result = await completeSharedServicePaystackPayment(reference, 'paid', tx.amount / 100);
-    return { paymentId: result.id, bookingId: result.bookingId,
+    return { paymentId: result.id, ...(payment.isTest ? {} : { bookingId: result.bookingId }),
       paymentStatus: result.status === 'paid' ? 'paid' as const : 'pending' as const, amount: tx.amount / 100, currency: 'NGN' as const };
   }
   if (tx.status === 'failed') {
     const result = await completeSharedServicePaystackPayment(reference, 'failed');
-    return { paymentId: result.id, bookingId: result.bookingId, paymentStatus: 'failed' as const, amount: payment.amount, currency: 'NGN' as const };
+    return { paymentId: result.id, ...(payment.isTest ? {} : { bookingId: result.bookingId }), paymentStatus: 'failed' as const, amount: payment.amount, currency: 'NGN' as const };
   }
-  return { paymentId: payment.id, bookingId: payment.bookingId, paymentStatus: 'pending' as const, amount: payment.amount, currency: 'NGN' as const };
+  return { paymentId: payment.id, ...(payment.isTest ? {} : { bookingId: payment.bookingId }), paymentStatus: 'pending' as const, amount: payment.amount, currency: 'NGN' as const };
 }
 export async function handleSharedServicePaystackWebhook(event: string, data: Record<string, unknown>) {
   if (!['charge.success', 'charge.failed'].includes(event)) return;

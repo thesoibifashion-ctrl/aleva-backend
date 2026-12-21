@@ -20,7 +20,7 @@ export interface SharedServiceFinancialSummary {
   totalPaidApproved: number; totalOutstanding: number;
 }
 export interface SharedServiceBooking {
-  id: string; bookingReference: string; type: SharedServiceType; serviceId: string;
+  id: string; isTest: boolean; bookingReference: string; type: SharedServiceType; serviceId: string;
   name: string; email: string; phone: string | null; location: string | null; specialRequests: string | null;
   service: { name: string; slug: string; images: string[] };
   status: SharedServiceBookingStatus; bookingDate: string; startTime: string; endTime: string;
@@ -37,14 +37,14 @@ export interface SharedServiceBookingContactInput {
 }
 type SharedBookingScheduleInput = { bookingDate: string; startTime: string; availabilitySlotId?: string };
 export type CreateMakeupBookingInput = SharedBookingScheduleInput & SharedServiceBookingContactInput & {
-  serviceId: string; numberOfPeople: number; addonIds?: string[];
+  serviceId: string; numberOfPeople: number; addonIds?: string[]; isTest?: boolean;
 };
 export type CreateVideographyBookingInput = SharedBookingScheduleInput & SharedServiceBookingContactInput & {
-  serviceId: string; durationHours: number; addonIds?: string[];
+  serviceId: string; durationHours: number; addonIds?: string[]; isTest?: boolean;
 };
 export interface CreateRentalBookingInput extends SharedBookingScheduleInput, SharedServiceBookingContactInput {
   serviceId: string; availabilitySlotId?: string; bookingDate: string; startTime: string; endTime: string;
-  rentalQuantity: number; durationHours?: number; addonIds?: string[];
+  rentalQuantity: number; durationHours?: number; addonIds?: string[]; isTest?: boolean;
 }
 export type CreateSharedServiceBookingInput = CreateMakeupBookingInput | CreateVideographyBookingInput | CreateRentalBookingInput;
 type UpdateSharedBookingScheduleInput = {
@@ -74,7 +74,7 @@ export interface SharedServicePaystackInitialization {
 export interface InitializeSharedServicePaystackInput { amount?: number }
 export type SharedServicePaystackInitializationResponse = ApiSuccess<SharedServicePaystackInitialization>;
 export interface SharedServicePaystackVerification {
-  paymentId: string; bookingId: string; paymentStatus: 'paid' | 'pending' | 'failed'; amount: number; currency: 'NGN';
+  paymentId: string; bookingId?: string; paymentStatus: 'paid' | 'pending' | 'failed'; amount: number; currency: 'NGN';
 }
 export type SharedServicePaystackVerificationResponse = ApiSuccess<SharedServicePaystackVerification>;
 export type SubmitSharedServiceTransferResponse = SharedServiceBookingResponse;

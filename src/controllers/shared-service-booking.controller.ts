@@ -80,10 +80,10 @@ export async function verifyMySharedPaystack(req: Request, res: Response, next: 
   catch (error) { next(error); }
 }
 export async function listAdminSharedBookings(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-  try { sendSuccess(res, 'Service bookings retrieved', await listManagedSharedBookings(type(req))); } catch (error) { next(error); }
+  try { sendSuccess(res, 'Service bookings retrieved', await listManagedSharedBookings(type(req), req.query['includeTest'] === 'true')); } catch (error) { next(error); }
 }
 export async function getAdminSharedBooking(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
-  try { sendSuccess(res, 'Service booking retrieved', await getManagedSharedBooking(type(req), req.params['id'] as string)); } catch (error) { next(error); }
+  try { sendSuccess(res, 'Service booking retrieved', await getManagedSharedBooking(type(req), req.params['id'] as string, req.query['includeTest'] === 'true')); } catch (error) { next(error); }
 }
 export async function reviewAdminSharedPayment(req: MaybeAuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   try {

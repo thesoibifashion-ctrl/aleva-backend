@@ -7,6 +7,7 @@ const bookingDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value)
 export const submittedStudioBookingStatusSchema = z.enum(['pending_review', 'in_progress', 'completed']);
 export const updateStudioBookingStatusSchema = z.object({ status: submittedStudioBookingStatusSchema });
 export const adminStudioBookingQuerySchema = z.object({
+  includeTest: z.enum(['true', 'false']).optional().transform((value) => value === 'true'),
   status: submittedStudioBookingStatusSchema.optional(),
   paymentStatus: z.enum(['unpaid', 'initializing', 'pending', 'pending_approval', 'paid', 'rejected', 'failed']).optional(),
   serviceId: z.string().uuid().optional(),

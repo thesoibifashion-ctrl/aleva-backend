@@ -50,12 +50,12 @@ export async function initializeStudioBookingPayment(
 }
 
 export async function verifyStudioBookingPayment(reference: string): Promise<{
-  paymentId: string; bookingId: string; paymentStatus: 'paid' | 'pending' | 'failed'; amount: number; currency: 'NGN';
+  paymentId: string; bookingId?: string; paymentStatus: 'paid' | 'pending' | 'failed'; amount: number; currency: 'NGN';
 }> {
   const payment = await findStudioPaystackPaymentByReference(reference);
   if (!payment) throw AppError.notFound('Studio payment reference not found');
   if (payment.status === 'paid') {
-    return { paymentId: payment.id, bookingId: payment.bookingId, paymentStatus: 'paid', amount: payment.amount, currency: 'NGN' };
+    return { paymentId: payment.id, ...(payment.isTest ? {} : { bookingId: payment.bookingId }), paymentStatus: 'paid', amount: payment.amount, currency: 'NGN' };
   }
   const response = await paystackHttp.get<{ status: boolean; data: StudioPaystackTransaction }>(
     `/transaction/verify/${encodeURIComponent(reference)}`,
@@ -77,18 +77,18 @@ export async function verifyStudioBookingPayment(reference: string): Promise<{
     }, transaction)) throw AppError.badRequest('Paystack transaction is not a successful Studio payment');
     const completed = await completeStudioPaystackPayment(reference, 'paid', transaction.amount / 100);
     return {
-      paymentId: completed.id, bookingId: completed.bookingId,
+      paymentId: completed.id, ...(payment.isTest ? {} : { bookingId: completed.bookingId }),
       paymentStatus: completed.status === 'paid' ? 'paid' : 'pending', amount: payment.amount, currency: 'NGN',
     };
   }
   if (transaction.status === 'failed') {
     const completed = await completeStudioPaystackPayment(reference, 'failed');
     return {
-      paymentId: completed.id, bookingId: completed.bookingId,
+      paymentId: completed.id, ...(payment.isTest ? {} : { bookingId: completed.bookingId }),
       paymentStatus: 'failed', amount: payment.amount, currency: 'NGN',
     };
   }
-  return { paymentId: payment.id, bookingId: payment.bookingId, paymentStatus: 'pending', amount: payment.amount, currency: 'NGN' };
+  return { paymentId: payment.id, ...(payment.isTest ? {} : { bookingId: payment.bookingId }), paymentStatus: 'pending', amount: payment.amount, currency: 'NGN' };
 }
 
 export async function handleStudioPaystackWebhook(event: string, data: Record<string, unknown>): Promise<void> {

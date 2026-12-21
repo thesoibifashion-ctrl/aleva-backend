@@ -184,9 +184,9 @@ test('shared-service validation errors include field paths and render missing fi
 test('shared submitted update route delegates to the customer repository update and preserves payment history', () => {
   assert.match(customerBookingRoutes, /router\.patch\('\/:type\/:id', updateMySharedBooking\)/);
   assert.match(bookingRepository, /export async function updateCustomerSharedServiceBooking\(type: SharedServiceType, bookingId: string, customerId: string/);
-  assert.match(bookingRepository, /WHERE b\.id = \$1 AND b\.customer_id = \$2 AND b\.service_type = \$3 FOR UPDATE OF b/);
+  assert.match(bookingRepository, /WHERE b\.id = \$1 AND b\.customer_id = \$2 AND b\.service_type = \$3 AND b\.is_test = false FOR UPDATE OF b/);
   assert.match(bookingRepository, /if \(current\['status'\] !== 'pending_review'\)/);
-  assert.match(bookingRepository, /payment_status IN \('paid', 'initializing', 'pending', 'pending_approval'\)/);
+  assert.match(bookingRepository, /WHERE booking_id = \$1 AND payment_status = 'paid' FOR UPDATE/);
   assert.match(bookingRepository, /UPDATE service_bookings SET service_id = \$2[\s\S]*WHERE id = \$1/);
   assert.match(bookingRepository, /AND id <> \$6/);
   assert.doesNotMatch(bookingRepository.slice(bookingRepository.indexOf('export async function updateCustomerSharedServiceBooking'), bookingRepository.indexOf('export async function listCustomerSharedServiceBookings')), /INSERT INTO service_bookings/);

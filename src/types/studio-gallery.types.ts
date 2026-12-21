@@ -73,7 +73,7 @@ export interface UpdateStudioGalleryEditInput {
   originalPhotoId?: string | null;
   caption?: string | null;
 }
-export interface StudioGalleryFilters { status?: StudioGalleryStatus; bookingId?: string; q?: string }
+export interface StudioGalleryFilters { status?: StudioGalleryStatus; bookingId?: string; q?: string; includeTest?: boolean }
 export interface CustomerStudioGallerySelectionInput { photoIds: string[] }
 export interface CustomerStudioGalleryDraftSelection {
   galleryId: string;

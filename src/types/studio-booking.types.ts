@@ -77,6 +77,7 @@ export interface StudioBookingPayment {
 
 export interface StudioBooking {
   id: string;
+  isTest: boolean;
   bookingReference: string;
   status: StudioBookingStatus;
   submittedAt: string | null;
@@ -123,6 +124,7 @@ export type CustomerStudioBookingResponse = ApiSuccess<StudioBooking>;
 export type CustomerStudioBookingListResponse = ApiSuccess<StudioBooking[]>;
 
 export interface UpdateStudioBookingDraftInput {
+  isTest?: boolean;
   serviceId?: string | null;
   bookingDate?: string | null;
   bookedStartTime?: string | null;
@@ -142,6 +144,7 @@ export interface UpdateStudioBookingDraftInput {
 }
 
 export interface CreateDirectStudioBookingInput {
+  isTest?: boolean;
   paymentMethod?: 'bank_transfer' | 'paystack';
   paymentAmount?: number;
   serviceId: string;
@@ -197,6 +200,7 @@ export type StudioBookingPaymentDecisionInput =
   | { paymentStatus: 'rejected'; paymentId?: string; paymentRejectionReason: string };
 
 export interface AdminStudioBookingFilters {
+  includeTest?: boolean;
   status?: SubmittedStudioBookingStatus;
   serviceId?: string;
   date?: string;

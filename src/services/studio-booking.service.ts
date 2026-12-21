@@ -71,9 +71,9 @@ export async function getMySubmittedStudioBooking(customerId: string, id: string
   } catch (error) { return handleBookingError(error); }
 }
 export const listAllSubmittedStudioBookings = (filters: AdminStudioBookingFilters) => listSubmittedStudioBookingsAdmin(filters);
-export async function getSubmittedStudioBookingAdmin(id: string) {
+export async function getSubmittedStudioBookingAdmin(id: string, includeTest = false) {
   try {
-    const booking = await findSubmittedStudioBookingAdmin(id);
+    const booking = await findSubmittedStudioBookingAdmin(id, undefined, includeTest);
     if (!booking) throw AppError.notFound('Studio booking not found');
     return booking;
   } catch (error) { return handleBookingError(error); }

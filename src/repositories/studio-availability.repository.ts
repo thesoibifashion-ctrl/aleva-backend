@@ -89,7 +89,7 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
   const bookingResult = await pool.query(`SELECT booking_date, booked_start_time, booked_end_time
     FROM studio_bookings
     WHERE booking_date >= $1::date AND booking_date <= $2::date
-      AND submitted_at IS NOT NULL AND status IN ('pending_review', 'in_progress', 'completed')`, [filter.from, filter.to]);
+      AND is_test = false AND submitted_at IS NOT NULL AND status IN ('pending_review', 'in_progress', 'completed')`, [filter.from, filter.to]);
   const bookings = bookingResult.rows as Array<{ booking_date: unknown; booked_start_time: unknown; booked_end_time: unknown }>;
   const now = getStudioDateAndTime();
   const slots: StudioHourlyAvailability[] = [];
@@ -117,7 +117,7 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
 
 export async function countBookingsOverlappingHour(client: PoolClient, date: string, startTime: string, endTime: string, excludeBookingId: string): Promise<number> {
   const result = await client.query(`SELECT COUNT(*)::int AS count FROM studio_bookings
-    WHERE booking_date = $1::date AND submitted_at IS NOT NULL
+    WHERE booking_date = $1::date AND is_test = false AND submitted_at IS NOT NULL
       AND status IN ('pending_review', 'in_progress', 'completed')
       AND id <> $4 AND booked_start_time < $3::time AND booked_end_time > $2::time`,
   [date, startTime, endTime, excludeBookingId]);

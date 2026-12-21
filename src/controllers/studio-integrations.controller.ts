@@ -37,8 +37,8 @@ export async function getStudioCalendarStatus(_req: Request, res: Response, next
   try {
     const [authorization, sync] = await Promise.all([
       getStudioCalendarAuthorizationStatus(),
-      pool.query(`SELECT status, COUNT(*)::int AS count FROM studio_booking_calendar_sync
-        GROUP BY status ORDER BY status`),
+      pool.query(`SELECT cs.status, COUNT(*)::int AS count FROM studio_booking_calendar_sync cs
+        JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false GROUP BY cs.status ORDER BY cs.status`),
     ]);
     sendSuccess(res, 'Studio Calendar status retrieved', {
       ...authorization,
@@ -50,12 +50,14 @@ export async function getStudioCalendarStatus(_req: Request, res: Response, next
 export async function listFailedStudioDeliveries(_req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const [notifications, calendar] = await Promise.all([
-      pool.query(`SELECT id, booking_id, notification_type, recipient_email, status, retry_count,
-          next_attempt_at, last_error, created_at
-        FROM studio_notification_outbox WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 100`),
-      pool.query(`SELECT booking_id, calendar_id, event_id, operation, status, retry_count,
-          next_attempt_at, last_error, updated_at
-        FROM studio_booking_calendar_sync WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 100`),
+      pool.query(`SELECT o.id, o.booking_id, o.notification_type, o.recipient_email, o.status, o.retry_count,
+          o.next_attempt_at, o.last_error, o.created_at
+        FROM studio_notification_outbox o JOIN studio_bookings b ON b.id=o.booking_id AND b.is_test=false
+        WHERE o.status = 'failed' ORDER BY o.updated_at DESC LIMIT 100`),
+      pool.query(`SELECT cs.booking_id, cs.calendar_id, cs.event_id, cs.operation, cs.status, cs.retry_count,
+          cs.next_attempt_at, cs.last_error, cs.updated_at
+        FROM studio_booking_calendar_sync cs JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false
+        WHERE cs.status = 'failed' ORDER BY cs.updated_at DESC LIMIT 100`),
     ]);
     sendSuccess(res, 'Failed Studio notification and Calendar jobs retrieved', {
       notifications: notifications.rows,

@@ -99,6 +99,7 @@ const optionalContactFields = {
   specialRequests: optionalNullableTrimmedString(10_000),
 };
 const commonBooking = {
+  isTest: z.boolean().optional(),
   serviceId: z.string().uuid(), availabilitySlotId: z.string().uuid().optional(),
   bookingDate: dateSchema, startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   addonIds: uuidList.optional(), notes: optionalNullableTrimmedString(5000),

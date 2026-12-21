@@ -113,7 +113,7 @@ async function eventDetails(bookingId: string): Promise<{ body: Record<string, u
       b.preferred_location, b.number_of_people, b.special_requests, b.additional_notes,
       p.full_name AS customer_name, s.name AS service_name
     FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
-    LEFT JOIN studio_services s ON s.id = b.service_id WHERE b.id = $1 AND b.submitted_at IS NOT NULL`, [bookingId]);
+    LEFT JOIN studio_services s ON s.id = b.service_id WHERE b.id = $1 AND b.is_test = false AND b.submitted_at IS NOT NULL`, [bookingId]);
   const booking = result.rows[0] as Record<string, unknown> | undefined;
   if (!booking) throw new Error('Submitted Studio booking was not found for Calendar synchronization');
   const admins = await pool.query(`SELECT email FROM profiles WHERE is_active = true
@@ -187,11 +187,11 @@ async function claimCalendarJobs(limit = 10): Promise<CalendarJob[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const result = await client.query(`SELECT booking_id, calendar_id, event_id, operation
-      FROM studio_booking_calendar_sync
-      WHERE ((status IN ('pending', 'retrying') AND next_attempt_at <= now())
-        OR (status = 'syncing' AND locked_at < now() - interval '5 minutes'))
-      ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $1`, [limit]);
+    const result = await client.query(`SELECT cs.booking_id, cs.calendar_id, cs.event_id, cs.operation
+      FROM studio_booking_calendar_sync cs JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false
+      WHERE ((cs.status IN ('pending', 'retrying') AND cs.next_attempt_at <= now())
+        OR (cs.status = 'syncing' AND cs.locked_at < now() - interval '5 minutes'))
+      ORDER BY cs.created_at FOR UPDATE OF cs SKIP LOCKED LIMIT $1`, [limit]);
     const jobs = result.rows as CalendarJob[];
     if (jobs.length) await client.query(`UPDATE studio_booking_calendar_sync SET status = 'syncing', locked_at = now()
       WHERE booking_id = ANY($1::uuid[])`, [jobs.map((job) => job.booking_id)]);
@@ -225,7 +225,8 @@ export async function processStudioCalendarOutbox(): Promise<void> {
 
 export async function retryStudioCalendarSync(bookingId: string): Promise<boolean> {
   const result = await pool.query(`UPDATE studio_booking_calendar_sync SET status = 'pending', retry_count = 0,
-    next_attempt_at = now(), last_error = NULL, locked_at = NULL WHERE booking_id = $1 AND status = 'failed' RETURNING booking_id`, [bookingId]);
+    next_attempt_at = now(), last_error = NULL, locked_at = NULL WHERE booking_id = $1 AND status = 'failed'
+    AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=studio_booking_calendar_sync.booking_id AND b.is_test=false) RETURNING booking_id`, [bookingId]);
   return result.rowCount === 1;
 }
 
