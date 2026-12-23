@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { applyRewardCredit } from '../controllers/referral-rewards.controller.js';
 import {
   createBookingDraft, createDirectBooking, getBooking, getBookingDraft, listBookingDrafts, listMyBookings,
   submitBookingDraft, submitBookingPaymentProof, updateBooking, updateBookingDraft,
@@ -16,6 +17,7 @@ router.patch('/drafts/:id', updateBookingDraft);
 router.post('/drafts/:id/submit', submitBookingDraft);
 router.patch('/:id/payment-proof', submitBookingPaymentProof);
 router.post('/:id/payments', submitBookingPaymentProof);
+router.post('/:id/payments/rewards', applyRewardCredit);
 router.patch('/:id', updateBooking);
 router.get('/:id', getBooking);
 export default router;

@@ -8,7 +8,7 @@ export interface SharedServiceBookingItem {
   quantity: number; unitPrice: number; subtotal: number;
 }
 export interface SharedServicePayment {
-  id: string; method: 'bank_transfer' | 'paystack'; reference: string; amount: number;
+  id: string; method: 'bank_transfer' | 'paystack' | 'rewards'; reference: string; amount: number;
   actualAmount: number | null; paymentStatus: SharedServicePaymentStatus;
   receiptUrl: string | null; receiptPublicId: string | null; authorizationUrl: string | null;
   accessCode: string | null; paymentRejectionReason: string | null; submittedAt: string | null;

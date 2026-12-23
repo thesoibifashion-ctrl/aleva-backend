@@ -14,6 +14,7 @@ import {
 import { consumeEmailLoginCode, createEmailLoginCode } from '../repositories/email-login-code.repository.js';
 import { AppError } from '../utils/AppError.js';
 import type { AuthUser } from '../types/api.types.js';
+import { attributeReferral } from './referral-rewards.service.js';
 
 const OTP_SALT_ROUNDS = 12;
 
@@ -56,11 +57,12 @@ export async function requestEmailLoginCode(email: string): Promise<string> {
   return code;
 }
 
-export async function verifyEmailLoginCode(email: string, code: string): Promise<AuthSession> {
+export async function verifyEmailLoginCode(email: string, code: string, referralCode?: string): Promise<AuthSession> {
   const valid = await consumeEmailLoginCode(email, (hash) => bcrypt.compare(code, hash));
   if (!valid) throw AppError.unauthorized('Invalid or expired sign-in code');
 
   let user = await findProfileByEmail(email);
+  let created = false;
   if (!user) {
     try {
       user = await createProfile({
@@ -68,6 +70,7 @@ export async function verifyEmailLoginCode(email: string, code: string): Promise
         passwordHash: null,
         fullName: email.split('@')[0] || 'Aleva customer',
       });
+      created = true;
     } catch (error: unknown) {
       if (!isUniqueViolation(error)) throw error;
       user = await findProfileByEmail(email);
@@ -75,6 +78,8 @@ export async function verifyEmailLoginCode(email: string, code: string): Promise
     }
   }
   if (!user.isActive) throw AppError.forbidden('Account is disabled');
+  if (referralCode && !created) throw AppError.conflict('This account already exists and cannot be referred.');
+  if (created && referralCode) await attributeReferral(user.id, referralCode);
   return createSession(user);
 }
 
@@ -90,7 +95,7 @@ export function getGoogleAuthorizationUrl(state: string): string {
   return authorizationUrl.toString();
 }
 
-export async function loginWithGoogleAuthorizationCode(code: string): Promise<AuthSession> {
+export async function loginWithGoogleAuthorizationCode(code: string, referralCode?: string): Promise<AuthSession> {
   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -124,9 +129,11 @@ export async function loginWithGoogleAuthorizationCode(code: string): Promise<Au
   }
 
   let user = await findProfileByGoogleSubject(googleUser.sub);
+  let created = false;
   if (!user) {
     const profileWithEmail = await findProfileCredentialsByEmail(googleUser.email);
     if (profileWithEmail) {
+      if (referralCode) throw AppError.conflict('This account already exists and cannot be referred.');
       user = await linkGoogleSubject(profileWithEmail.id, googleUser.sub);
       if (!user) throw AppError.conflict('This email is already linked to another Google account');
     } else {
@@ -138,6 +145,7 @@ export async function loginWithGoogleAuthorizationCode(code: string): Promise<Au
           avatarUrl: typeof googleUser.picture === 'string' ? googleUser.picture : null,
           googleSubject: googleUser.sub,
         });
+        created = true;
       } catch (error: unknown) {
         if (!isUniqueViolation(error)) throw error;
         user = await findProfileByGoogleSubject(googleUser.sub);
@@ -147,6 +155,8 @@ export async function loginWithGoogleAuthorizationCode(code: string): Promise<Au
   }
 
   if (!user.isActive) throw AppError.forbidden('Account is disabled');
+  if (referralCode && !created) throw AppError.conflict('This account already exists and cannot be referred.');
+  if (created && referralCode) await attributeReferral(user.id, referralCode);
   return createSession(user);
 }
 

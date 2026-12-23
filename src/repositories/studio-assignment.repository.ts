@@ -50,6 +50,10 @@ export async function overview(bookingId:string):Promise<AssignmentOverview>{
  const staff= new Map<string,AssignmentOverview['staff'][number]>(); for(const a of assignments){let g=staff.get(a.staff.id);if(!g){g={staff:a.staff,counts:{assigned:0,completed:0,inProgress:0,pending:0},assignments:[]};staff.set(a.staff.id,g)}g.assignments.push(a);g.counts.assigned++;if(a.status==='completed')g.counts.completed++;if(a.status==='in_progress')g.counts.inProgress++;if(a.status==='assigned')g.counts.pending++;}
  const n=count.rows[0] as Record<string,number>; const selected=n['selected']??0,assigned=n['assigned']??0; return {bookingId,counts:{selected,assigned,unassigned:selected-assigned,completed:n['completed']??0,inProgress:n['in_progress']??0,pending:n['pending']??0},staff:[...staff.values()],assignments};
 }
+
+
+
+
 export async function mine(staffId:string){const r=await pool.query(`${select} WHERE a.staff_id=$1 AND a.status IN ('assigned','in_progress') ORDER BY a.assigned_at`,[staffId]);return r.rows.map((x:Record<string,unknown>)=>map(x));}
 export async function update(id:string,actor:string,actorRole:'staff'|'admin'|'super_admin',status:'in_progress'|'completed',edited?:{imageUrl:string;imagePublicId:string}){return tx(async c=>{
  const q=await c.query(`${select} WHERE a.id=$1 FOR UPDATE OF a`,[id]);if(!q.rows[0])throw AppError.notFound('Assignment not found');const prev=map(q.rows[0] as Record<string,unknown>);

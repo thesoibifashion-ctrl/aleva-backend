@@ -55,7 +55,7 @@ export interface StudioBookingItem {
 export interface StudioBookingPayment {
   id: string;
   paymentType: 'studio';
-  method: 'bank_transfer' | 'paystack';
+  method: 'bank_transfer' | 'paystack' | 'rewards';
   reference: string;
   /** Expected amount requested/initiated for this payment. */
   amount: number;

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { applyRewardCredit } from '../controllers/referral-rewards.controller.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
   createMySharedBooking, getMySharedBooking, initializeMySharedPaystack, listMySharedBookings, submitMySharedTransfer,
@@ -13,4 +14,5 @@ router.get('/:type/:id', getMySharedBooking);
 router.patch('/:type/:id', updateMySharedBooking);
 router.post('/:type/:id/payments/bank-transfer', submitMySharedTransfer);
 router.post('/:type/:id/payments/paystack', initializeMySharedPaystack);
+router.post('/:type/:id/payments/rewards', applyRewardCredit);
 export default router;

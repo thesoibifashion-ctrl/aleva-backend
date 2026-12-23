@@ -51,6 +51,7 @@ import sharedServiceRoutes from './routes/shared-service.routes.js';
 import adminSharedServiceRoutes from './routes/admin-shared-service.routes.js';
 import sharedServiceBookingRoutes from './routes/shared-service-booking.routes.js';
 import adminSharedServiceBookingRoutes from './routes/admin-shared-service-booking.routes.js';
+import { customerReferralRoutes, adminReferralRoutes } from './routes/referral-rewards.routes.js';
 const openapi = JSON.parse(readFileSync(new URL('./config/openapi.json', import.meta.url), 'utf8')) as Record<string, unknown>;
 const app = express();
 
@@ -138,6 +139,8 @@ app.use('/api/services', sharedServiceRoutes);
 app.use('/api/admin/services', adminSharedServiceRoutes);
 app.use('/api/service-bookings', sharedServiceBookingRoutes);
 app.use('/api/admin/service-bookings', adminSharedServiceBookingRoutes);
+app.use('/api/referrals', customerReferralRoutes);
+app.use('/api/admin/referrals', adminReferralRoutes);
 
 // ─── Error Handling ───────────────────────────────────────────────────────────
 app.use(notFound);

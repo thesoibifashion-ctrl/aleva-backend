@@ -13,6 +13,7 @@ import type {
   SharedServicePaymentDecisionInput, SubmitSharedServiceTransferInput, UpdateSharedServiceBookingInput,
 } from '../types/shared-service-booking.types.js';
 import type { SharedServiceType } from '../types/shared-service.types.js';
+import { createPendingReferralReward, grantEligibleReferralReward } from '../services/referral-rewards.service.js';
 
 type CreateInput = CreateSharedServiceBookingInput;
 const MAX_BOOKING_TOTAL = 9_999_999_999.99;
@@ -235,6 +236,7 @@ export async function createSharedServiceBooking(type: SharedServiceType, custom
       priced.initialDeposit, input.notes ?? null, input.name ?? profile.full_name, input.email ?? profile.email,
       input.phone ?? profile.phone, input.location ?? null, input.specialRequests ?? null, input.isTest ?? false]);
     if (!inserted.rows[0]) throw new AppError('Could not create service booking');
+    await createPendingReferralReward(client,'shared_service',id);
     return loadBooking(client, id, customerId, type, true);
   });
 }
@@ -481,6 +483,7 @@ export async function completeSharedServicePaystackPayment(reference: string, ou
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);
     }
     const current = await client.query('SELECT payment_status FROM service_booking_payments WHERE id = $1', [payment.id]);
+    if ((current.rows[0] as { payment_status: SharedServicePayment['paymentStatus'] }).payment_status==='paid') await grantEligibleReferralReward(client,'shared_service',payment.booking_id);
     return { id: payment.id, bookingId: payment.booking_id,
       status: (current.rows[0] as { payment_status: SharedServicePayment['paymentStatus'] }).payment_status };
   });
@@ -501,6 +504,7 @@ export async function decideAdminSharedServicePayment(type: SharedServiceType, b
       await client.query(`UPDATE service_booking_payments SET payment_status = 'paid', actual_amount = $2,
         reviewed_by = $3, reviewed_at = now(), approved_at = now(), payment_rejection_reason = NULL
         WHERE id = $1 AND payment_status = 'pending_approval'`, [paymentId, decision.actualAmount, reviewerId]);
+      await grantEligibleReferralReward(client,'shared_service',bookingId);
     } else {
       await client.query(`UPDATE service_booking_payments SET payment_status = 'rejected', actual_amount = NULL,
         reviewed_by = $2, reviewed_at = now(), approved_at = NULL, payment_rejection_reason = $3
@@ -512,6 +516,9 @@ export async function decideAdminSharedServicePayment(type: SharedServiceType, b
 
 export async function updateAdminSharedServiceBookingStatus(type: SharedServiceType, bookingId: string,
   status: SharedServiceBooking['status']): Promise<SharedServiceBooking | null> {
-  const result = await pool.query('UPDATE service_bookings SET status = $3 WHERE id = $1 AND service_type = $2 RETURNING id', [bookingId, type, status]);
-  return result.rows[0] ? loadBooking(pool, bookingId, undefined, type, false) : null;
+  return transaction(async client=>{const result=await client.query('UPDATE service_bookings SET status=$3 WHERE id=$1 AND service_type=$2 RETURNING id',[bookingId,type,status]);
+    if(!result.rows[0])return null;
+    if(status==='completed')await grantEligibleReferralReward(client,'shared_service',bookingId);
+    if(status==='cancelled')await client.query("UPDATE referral_rewards SET status='revoked',revocation_reason='Booking cancelled before qualification' WHERE shared_service_booking_id=$1 AND status='pending'",[bookingId]);
+    return loadBooking(client,bookingId,undefined,type,false);});
 }

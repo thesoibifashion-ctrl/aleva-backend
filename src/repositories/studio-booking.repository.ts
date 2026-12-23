@@ -16,6 +16,7 @@ import type {
   StudioBookingItem, StudioBookingPayment, StudioBookingPaymentDecisionInput, SubmitStudioBookingPaymentProofInput,
   SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput, UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
+import { createPendingReferralReward, grantEligibleReferralReward } from '../services/referral-rewards.service.js';
 
 async function getPhotographyDepositPercentage(client: PoolClient): Promise<number> {
   const result = await client.query("SELECT value FROM settings WHERE key = 'photography_deposit_percentage'");
@@ -515,6 +516,7 @@ export async function createDirectStudioBooking(
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     await syncBookingMoods(client, bookingId, input.moodIds);
+    await createPendingReferralReward(client,'studio',bookingId);
     const booking = await loadBooking(client, bookingId, customerId, true, true);
     if (!booking) throw new Error('Created Studio booking was not found');
     await client.query('COMMIT');
@@ -697,9 +699,13 @@ export async function listSubmittedStudioBookingsAdmin(filters: AdminStudioBooki
   return (bookings.rows as Record<string, unknown>[]).map(mapBooking);
 }
 export async function updateSubmittedStudioBookingStatus(id: string, status: SubmittedStudioBookingStatus): Promise<StudioBooking | null> {
-  const result = await pool.query(`UPDATE studio_bookings SET status = $2
-    WHERE id = $1 AND submitted_at IS NOT NULL RETURNING id`, [id, status]);
-  return result.rows[0] ? findSubmittedStudioBookingAdmin(id) : null;
+  const client = await pool.connect();
+  try { await client.query('BEGIN');
+    const result = await client.query(`UPDATE studio_bookings SET status = $2 WHERE id = $1 AND submitted_at IS NOT NULL RETURNING id`, [id,status]);
+    if (!result.rows[0]) { await client.query('ROLLBACK'); return null; }
+    if (status==='completed') await grantEligibleReferralReward(client,'studio',id);
+    const booking=await findSubmittedStudioBookingAdmin(id,client); await client.query('COMMIT'); return booking;
+  } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
 }
 
 export async function submitStudioBookingPaymentProof(
@@ -734,7 +740,7 @@ async function createStudioPaymentAttemptInTransaction(
   client: PoolClient,
   bookingId: string,
   customerId: string,
-  method: StudioBookingPayment['method'],
+  method: 'bank_transfer' | 'paystack',
   requestedAmount: number | undefined,
   options: { paymentStatus: 'initializing' | 'pending_approval'; receiptUrl?: string; receiptPublicId?: string },
 ): Promise<StudioPaymentAttemptCreation | null> {
@@ -756,7 +762,9 @@ async function createStudioPaymentAttemptInTransaction(
         JOIN studio_booking_payments p ON p.id = a.payment_id
         WHERE p.booking_id = $1 AND p.payment_status = 'paid' AND a.component = 'additional_photos') AS paid_photos,
       (SELECT COUNT(*) FROM studio_booking_payments
-        WHERE booking_id = $1 AND payment_status = 'paid') AS has_payment`, [bookingId]);
+        WHERE booking_id = $1 AND payment_status IN ('paid', 'initializing', 'pending', 'pending_approval')) AS has_payment,
+      (SELECT COUNT(*) FROM studio_booking_payments WHERE booking_id = $1
+        AND payment_status IN ('initializing', 'pending', 'pending_approval')) AS has_active_payment`, [bookingId]);
   const totals = totalsResult.rows[0] as Record<string, unknown>;
   const shootCost = Number(booking['shoot_cost_snapshot']);
   const photoCharges = Number(booking['additional_photo_charges']);
@@ -774,6 +782,7 @@ async function createStudioPaymentAttemptInTransaction(
   });
   const outstanding = currentFinancialSummary.totalOutstanding;
   if (outstanding <= 0) throw AppError.conflict('Studio booking is fully paid');
+  if (Number(totals['has_active_payment']) > 0) throw AppError.conflict('An active payment is already awaiting completion or review');
   // Only verified, paid transactions reduce the amount a customer may pay.
   // Pending Paystack attempts and transfer receipts remain in history but do
   // not change booking eligibility or reserve the outstanding balance.
@@ -903,6 +912,7 @@ export async function decideStudioBookingPayment(
         Math.max(0, Number(finance.additional_photo_charges) - Number(paid.photos)));
       for (const allocation of allocations) await client.query(`INSERT INTO studio_booking_payment_allocations (payment_id, component, amount)
         VALUES ($1, $2, $3)`, [payment.id, allocation.component, allocation.amount]);
+      await grantEligibleReferralReward(client,'studio',id);
     }
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
@@ -963,6 +973,7 @@ export async function completeStudioPaystackPayment(
     }
     const updated = await client.query('SELECT payment_status FROM studio_booking_payments WHERE id = $1', [payment.id]);
     const status = (updated.rows[0] as { payment_status: StudioBookingPayment['paymentStatus'] }).payment_status;
+    if (status==='paid') await grantEligibleReferralReward(client,'studio',payment.booking_id);
     await client.query('COMMIT');
     return { id: payment.id, bookingId: payment.booking_id, status };
   } catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -1122,6 +1133,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
       calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
       pricingOptionId, pricingPackageId, JSON.stringify(selectedAddonIds)]);
+        await createPendingReferralReward(client,'studio',id);
     const booking = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
     return booking;

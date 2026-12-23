@@ -15,6 +15,7 @@ import { sendEmail } from '../utils/mailer.js';
 import { buildAuthCodeEmail } from '../utils/authCodeEmail.js';
 import { updateAuthenticatedProfile } from '../services/auth.service.js';
 import { updateProfileSchema } from '../validators/profile.validator.js';
+import { createGoogleReferralState, consumeGoogleReferralState } from '../services/referral-rewards.service.js';
 
 const GOOGLE_STATE_COOKIE = 'google_oauth_state';
 
@@ -22,6 +23,7 @@ function sendSession(res: Response, message: string, session: Awaited<ReturnType
   sendSuccess(res, message, session);
 }
 const googleStateCookieOptions = {
+  signed: true,
   httpOnly: true,
   sameSite: 'lax' as const,
   secure: env.isProduction,
@@ -30,6 +32,7 @@ const googleStateCookieOptions = {
 };
 
 const clearGoogleStateCookieOptions = {
+  signed: true,
   httpOnly: googleStateCookieOptions.httpOnly,
   sameSite: googleStateCookieOptions.sameSite,
   secure: googleStateCookieOptions.secure,
@@ -52,17 +55,21 @@ export async function verifyCode(req: Request, res: Response, next: NextFunction
   try {
     const parsed = verifyCodeSchema.safeParse(req.body);
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body');
-    const session = await verifyEmailLoginCode(parsed.data.email, parsed.data.code);
+    const session = await verifyEmailLoginCode(parsed.data.email, parsed.data.code, parsed.data.referralCode);
     sendSession(res, 'Signed in', session);
   } catch (error) {
     next(error);
   }
 }
 
-export function beginGoogleOAuth(_req: Request, res: Response): void {
+export async function beginGoogleOAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+ try {
   const state = randomBytes(32).toString('hex');
+  const referralCode = typeof req.query['referralCode'] === 'string' ? req.query['referralCode'] : undefined;
+  await createGoogleReferralState(state, referralCode);
   res.cookie(GOOGLE_STATE_COOKIE, state, googleStateCookieOptions);
   res.redirect(getGoogleAuthorizationUrl(state));
+ } catch(error) { next(error); }
 }
 
 export async function completeGoogleOAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -84,7 +91,8 @@ export async function completeGoogleOAuth(req: Request, res: Response, next: Nex
       throw AppError.badRequest('Google sign-in did not return an authorization code');
     }
 
-    const session = await loginWithGoogleAuthorizationCode(code);
+    const referralCode = typeof state === 'string' ? await consumeGoogleReferralState(state) : null;
+    const session = await loginWithGoogleAuthorizationCode(code, referralCode ?? undefined);
     sendSession(res, 'Signed in with Google', session);
   } catch (error) {
     next(error);

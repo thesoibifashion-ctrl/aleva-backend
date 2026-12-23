@@ -1280,3 +1280,12 @@ The required Authorized redirect URI is the value of `GOOGLE_OAUTH_REDIRECT_URI`
 Photography (`studio_bookings`) and shared-service (`service_bookings`) records expose `isTest` in booking responses. New records default to `false`; creation requests may explicitly provide a boolean. Existing rows are marked `true` by migration `060_booking_test_flag.sql`, with all other booking and related data preserved.
 
 Operational booking and booking-gallery lists, availability and calendar capacity exclude test records. Admin photography and shared-service booking lists, plus admin Studio gallery listing/detail and management routes, accept `includeTest=true` to inspect associated test records. Customer-facing booking and gallery detail routes exclude them. Payment callbacks continue to process existing transactions by reference.
+# Referral rewards
+
+Customer referral codes are created on demand and can be retrieved from `GET /api/referrals`. Email OTP verification accepts an optional `referralCode`; Google OAuth accepts `referralCode` on `GET /api/auth/google`. Attribution is server validated, one-time per customer, and expires after two years by default. Admins can pause new attribution and change duration through `PATCH /api/admin/referrals/settings`.
+
+Admin booking completion grants the first reward only after the booking is completed, fully paid, and not marked as a test booking. The grant uses the configured percentage (10% by default) or fixed amount, based on the full booking price. Rewards expire two years after grant by default; admin settings can change the duration or set it to `null` for no expiry. Granting is checked in the same database transaction as completion and final payment approval.
+
+Customers can apply reward credit through `POST /api/studio/bookings/:id/payments/rewards` or `POST /api/service-bookings/:type/:id/payments/rewards`. The optional `amount` is a requested amount; the backend caps it at the outstanding booking amount and available credit. An optional `Idempotency-Key` makes retries safe. The resulting booking payment uses method `rewards`, reduces the existing financial summary, and is recorded in the reward transaction ledger. It is not an external cash payment.
+
+Customer reward data is scoped to the authenticated referrer and exposes referred customer names and referral state, but not contact or payment details. Admin referral records and settings are available under `/api/admin/referrals`; manually revoking a granted reward requires a reason.
