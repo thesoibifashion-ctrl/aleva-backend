@@ -36,10 +36,11 @@ export async function attributeReferral(customerId: string, code?: string | null
     if (existing.rows[0]) { await client.query('COMMIT'); return; }
     const settings = await client.query('SELECT attribution_enabled, attribution_duration_days FROM referral_program_settings WHERE singleton=true');
     const config = settings.rows[0] as { attribution_enabled: boolean; attribution_duration_days: number | null } | undefined;
-    if (!config?.attribution_enabled) { await client.query('COMMIT'); return; }
-    const referrer = await client.query("SELECT id FROM profiles WHERE referral_code=upper($1) AND role='customer' AND is_active=true", [code.trim()]);
+    if (!config?.attribution_enabled) throw AppError.conflict('Referral attribution is currently disabled.');
+    const referrer = await client.query('SELECT id FROM profiles WHERE referral_code=upper($1) AND is_active=true', [code.trim()]);
     const referrerId = (referrer.rows[0] as { id: string } | undefined)?.id;
-    if (!referrerId || referrerId === customerId) { await client.query('COMMIT'); return; }
+    if (!referrerId) throw AppError.badRequest('Referral code is invalid or inactive.');
+    if (referrerId === customerId) throw AppError.badRequest('You cannot refer your own account.');
     await client.query(`INSERT INTO customer_referrals(referrer_id,referred_id,referral_code,attribution_expires_at)
       VALUES($1,$2,upper($3),CASE WHEN $4::int IS NULL THEN NULL ELSE now()+($4::int * interval '1 day') END) ON CONFLICT(referred_id) DO NOTHING`,
     [referrerId, customerId, code.trim(), config.attribution_duration_days]);
