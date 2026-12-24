@@ -1,12 +1,13 @@
 import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
+import { getStudioScheduleSettings } from '../services/studio-settings.service.js';
+import { getStudioHourlyWindows } from '../utils/studio-operating-hours.js';
 import type {
   AvailabilityDateFilter, CreateAvailabilityBlockInput, StudioAvailabilityBlock,
   StudioHourlyAvailability, UpdateAvailabilityBlockInput,
 } from '../types/studio-availability.types.js';
 
-const CAPACITY = 4;
 function isoDate(value: unknown): string { return String(value).slice(0, 10); }
 function timestamp(value: unknown): string { return new Date(value as string | Date).toISOString(); }
 function mapBlock(row: Record<string, unknown>): StudioAvailabilityBlock {
@@ -81,6 +82,7 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
   unavailableDates: Array<{ date: string; notes: string | null }>;
   slots: StudioHourlyAvailability[];
 }> {
+  const { operatingHours, hourlyCapacity } = await getStudioScheduleSettings();
   const dates = dateList(filter.from, filter.to);
   const result = await pool.query(`SELECT to_char(availability_date, 'YYYY-MM-DD') AS availability_date, notes FROM studio_availability_dates
     WHERE is_open = false AND availability_date >= $1::date AND availability_date <= $2::date`, [filter.from, filter.to]);
@@ -95,18 +97,13 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
   const slots: StudioHourlyAvailability[] = [];
   for (const date of dates) {
     if (blocked.has(date)) continue;
-    const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-    const openingHour = weekday === 0 ? 13 : 9;
-    for (let hour = openingHour; hour < 19; hour++) {
-      const startMinute = hour * 60;
-      const endMinute = startMinute + 60;
-      const startTime = `${String(hour).padStart(2, '0')}:00`;
-      const endTime = `${String(hour + 1).padStart(2, '0')}:00`;
+    for (const window of getStudioHourlyWindows(operatingHours, date)) {
+      const { startMinute, endMinute, startTime, endTime } = window;
       const bookedCount = bookings.filter((booking) => isoDate(booking.booking_date) === date &&
         minuteOfDay(booking.booked_start_time) < endMinute && minuteOfDay(booking.booked_end_time) > startMinute).length;
-      const remainingCapacity = Math.max(0, CAPACITY - bookedCount);
+      const remainingCapacity = Math.max(0, hourlyCapacity - bookedCount);
       const isPast = date < now.date || (date === now.date && startTime <= now.time);
-      slots.push({ date, startTime, endTime, capacity: CAPACITY, bookedCount, remainingCapacity, isAvailable: remainingCapacity > 0 && !isPast });
+      slots.push({ date, startTime, endTime, capacity: hourlyCapacity, bookedCount, remainingCapacity, isAvailable: remainingCapacity > 0 && !isPast });
     }
   }
   return {

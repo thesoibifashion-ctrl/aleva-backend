@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { getStudioDateAndTime } from '../utils/studioTime.js';
-import { env } from '../config/env.js';
+import { getStudioScheduleSettings } from '../services/studio-settings.service.js';
+import { isStudioBookingWithinHours, timeToMinutes } from '../utils/studio-operating-hours.js';
 import {
   calculateStudioBookingFinancialSummary, calculateStudioDeposit,
   isValidInitialStudioPaymentAmount, isWithinOutstandingStudioBalance,
@@ -25,6 +26,15 @@ async function getPhotographyDepositPercentage(client: PoolClient): Promise<numb
   return percentage;
 }
 
+async function getAdditionalPhotoRate(client: PoolClient): Promise<number> {
+  const result = await client.query("SELECT value FROM settings WHERE key = 'additionalPhotoRate'");
+  const raw = (result.rows[0] as { value?: string | null } | undefined)?.value;
+  if (raw === null || raw === undefined || raw.trim() === '') throw new AppError('Additional photo rate setting is missing or invalid');
+  const rate = Number(raw);
+  if (!Number.isFinite(rate) || rate < 0) throw new AppError('Additional photo rate setting is missing or invalid');
+  return rate;
+}
+
 const bookingSelect = `SELECT b.id, b.is_test, b.booking_reference, b.status, b.submitted_at, b.customer_id,
   b.service_id, b.availability_date_id, b.availability_slot_id, b.booking_date,
   b.booked_start_time, b.booked_end_time, b.preferred_location,
@@ -33,7 +43,6 @@ const bookingSelect = `SELECT b.id, b.is_test, b.booking_reference, b.status, b.
   b.shoot_cost_snapshot, b.initial_deposit_required, b.included_photo_allowance_snapshot,
   b.additional_photo_count, b.additional_photo_rate_snapshot, b.additional_photo_charges,
   (SELECT pp.included_soft_copy_count FROM studio_pricing_packages pp WHERE pp.id = b.pricing_package_id) AS package_included_photo_count,
-  (SELECT value FROM settings WHERE key = 'additionalPhotoRate') AS configured_additional_photo_rate,
   b.email AS booking_email, b.phone_number AS booking_phone_number,
   b.makeup_start_date, b.makeup_start_time, b.makeup_end_date, b.makeup_end_time, b.created_at, b.updated_at,
   p.full_name AS customer_full_name, p.email AS customer_email, p.phone AS customer_phone,
@@ -106,7 +115,7 @@ function mapBooking(row: Record<string, unknown>): StudioBooking {
     row['package_included_photo_count'], Number(row['included_photo_allowance_snapshot'] ?? 0),
   );
   const additionalPhotoRate = nonNegativeNumberOr(
-    row['configured_additional_photo_rate'], Number(row['additional_photo_rate_snapshot'] ?? env.studioAdditionalPhotoRate),
+    row['additional_photo_rate_snapshot'], 0,
   );
   const serviceSnapshot = items.find((item) => item.itemType === 'studio_service');
   const payments = ((row['payments'] as Record<string, unknown>[] | null) ?? []).map((payment) => ({
@@ -469,22 +478,19 @@ export async function createDirectStudioBooking(
     const bookingId = randomUUID();
     const catalog = await createBookingCatalogSnapshot(client, input.serviceId, input.inspirationIds, input.moodIds, input.makeupServiceIds,
       input.pricingOptionId, input.pricingPackageId, input.pricingAddonIds ?? []);
+    const studioSettings = await getStudioScheduleSettings();
 
     await lockAvailabilityDate(client, input.bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [input.bookingDate]);
     if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) throw AppError.conflict('The selected date is blocked by the studio');
     if (await findAvailabilityBlock(client, input.bookingDate)) throw AppError.conflict('The selected date is blocked by the studio');
 
-    const [hourText, minuteText] = input.bookedStartTime.split(':');
-    const hour = Number(hourText); const minute = Number(minuteText);
-    const weekday = new Date(`${input.bookingDate}T00:00:00.000Z`).getUTCDay();
-    const openingHour = weekday === 0 ? 13 : 9;
-    if (!Number.isInteger(hour) || minute !== 0 || hour < openingHour || hour >= 18) {
+    const startMinute = timeToMinutes(input.bookedStartTime);
+    const hour = Math.floor(startMinute / 60);
+    const endMinute = startMinute + catalog.serviceDurationMinutes;
+    if (!isStudioBookingWithinHours(studioSettings.operatingHours, input.bookingDate, input.bookedStartTime, catalog.serviceDurationMinutes)) {
       throw AppError.conflict('The selected time is outside the studio working hours');
     }
-    const startMinute = hour * 60 + minute;
-    const endMinute = startMinute + catalog.serviceDurationMinutes;
-    if (endMinute > 19 * 60) throw AppError.conflict('The selected service does not fit within the studio working hours');
     const endTime = timeFromMinutes(endMinute);
     const studioNow = getStudioDateAndTime();
     if (input.bookingDate < studioNow.date || (input.bookingDate === studioNow.date && input.bookedStartTime <= studioNow.time)) {
@@ -494,7 +500,7 @@ export async function createDirectStudioBooking(
       const occupiedStart = `${String(occupiedHour).padStart(2, '0')}:00`;
       const occupiedEnd = `${String(occupiedHour + 1).padStart(2, '0')}:00`;
       const bookedCount = await countBookingsOverlappingHour(client, input.bookingDate, occupiedStart, occupiedEnd, bookingId);
-      if (bookedCount >= 4) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity of 4`);
+      if (bookedCount >= studioSettings.hourlyCapacity) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity`);
     }
 
     const makeup = makeupSchedule(input.bookingDate, input.bookedStartTime, catalog.makeupDurationMinutes);
@@ -512,7 +518,7 @@ export async function createDirectStudioBooking(
       input.email ?? null, input.phoneNumber ?? null, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
       input.pricingOptionId ?? null, input.pricingPackageId ?? null, JSON.stringify(input.pricingAddonIds ?? []),
-      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, await getAdditionalPhotoRate(client),
     ]);
     await syncDraftInspirations(client, bookingId, input.inspirationIds);
     await syncBookingMoods(client, bookingId, input.moodIds);
@@ -588,22 +594,19 @@ export async function updateSubmittedStudioBooking(
     const pricingAddonIds = input.pricingAddonIds ?? (serviceChanged ? [] : currentAddonIds);
     const catalog = await createBookingCatalogSnapshot(client, serviceId, inspirationIds, moodIds, makeupServiceIds,
       pricingOptionId, pricingPackageId, pricingAddonIds);
+    const studioSettings = await getStudioScheduleSettings();
 
     await lockAvailabilityDate(client, bookingDate);
     const dateResult = await client.query('SELECT is_open FROM studio_availability_dates WHERE availability_date = $1::date FOR SHARE', [bookingDate]);
     if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) throw AppError.conflict('The selected date is blocked by the studio');
     if (await findAvailabilityBlock(client, bookingDate)) throw AppError.conflict('The selected date is blocked by the studio');
 
-    const [hourText, minuteText] = bookedStartTime.split(':');
-    const hour = Number(hourText); const minute = Number(minuteText);
-    const weekday = new Date(`${bookingDate}T00:00:00.000Z`).getUTCDay();
-    const openingHour = weekday === 0 ? 13 : 9;
-    if (!Number.isInteger(hour) || minute !== 0 || hour < openingHour || hour >= 18) {
+    const startMinute = timeToMinutes(bookedStartTime);
+    const hour = Math.floor(startMinute / 60);
+    const endMinute = startMinute + catalog.serviceDurationMinutes;
+    if (!isStudioBookingWithinHours(studioSettings.operatingHours, bookingDate, bookedStartTime, catalog.serviceDurationMinutes)) {
       throw AppError.conflict('The selected time is outside the studio working hours');
     }
-    const startMinute = hour * 60 + minute;
-    const endMinute = startMinute + catalog.serviceDurationMinutes;
-    if (endMinute > 19 * 60) throw AppError.conflict('The selected service does not fit within the studio working hours');
     const endTime = timeFromMinutes(endMinute);
     const studioNow = getStudioDateAndTime();
     if (bookingDate < studioNow.date || (bookingDate === studioNow.date && bookedStartTime <= studioNow.time)) {
@@ -613,7 +616,7 @@ export async function updateSubmittedStudioBooking(
       const occupiedStart = `${String(occupiedHour).padStart(2, '0')}:00`;
       const occupiedEnd = `${String(occupiedHour + 1).padStart(2, '0')}:00`;
       const bookedCount = await countBookingsOverlappingHour(client, bookingDate, occupiedStart, occupiedEnd, id);
-      if (bookedCount >= 4) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity of 4`);
+      if (bookedCount >= studioSettings.hourlyCapacity) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity`);
     }
 
     const makeup = makeupSchedule(bookingDate, bookedStartTime, catalog.makeupDurationMinutes);
@@ -632,7 +635,7 @@ export async function updateSubmittedStudioBooking(
       WHERE id = $1`, [id, serviceId, bookingDate, bookedStartTime, endTime, preferredLocation,
       numberOfPeople, specialRequests, additionalNotes, email, phoneNumber, JSON.stringify(catalog.items), catalog.total,
       makeup?.startDate ?? null, makeup?.startTime ?? null, makeup?.endDate ?? null, makeup?.endTime ?? null,
-      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, await getAdditionalPhotoRate(client),
       pricingOptionId, pricingPackageId, JSON.stringify(pricingAddonIds)]);
     const updated = await loadBooking(client, id, customerId, true);
     await client.query('COMMIT');
@@ -1074,6 +1077,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
       }
     }
     if (!bookingDate || !startTime) throw AppError.badRequest('Select an available date and hourly start time before submitting');
+    const studioSettings = await getStudioScheduleSettings();
     if (!(draft['preferred_location'] as string | null)?.trim()) throw AppError.badRequest('Preferred location is required');
     if (!draft['number_of_people']) throw AppError.badRequest('Number of people is required');
 
@@ -1085,16 +1089,13 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
     if (dateResult.rows[0] && !(dateResult.rows[0] as { is_open: boolean }).is_open) throw AppError.conflict('The selected date is blocked by the studio');
     if (await findAvailabilityBlock(client, bookingDate)) throw AppError.conflict('The selected date is blocked by the studio');
 
-    const [hourText, minuteText] = startTime.split(':');
-    const hour = Number(hourText); const minute = Number(minuteText);
-    const weekday = new Date(`${bookingDate}T00:00:00.000Z`).getUTCDay();
-    const openingHour = weekday === 0 ? 13 : 9;
-    if (!Number.isInteger(hour) || minute !== 0 || hour < openingHour || hour >= 18) {
+    const startMinute = timeToMinutes(startTime);
+    const hour = Math.floor(startMinute / 60);
+    const durationMinutes = (serviceResult.rows[0] as { duration_minutes: number | null }).duration_minutes ?? 60;
+    if (!isStudioBookingWithinHours(studioSettings.operatingHours, bookingDate, startTime, durationMinutes)) {
       throw AppError.conflict('The selected time is outside the studio working hours');
     }
-    const durationMinutes = (serviceResult.rows[0] as { duration_minutes: number | null }).duration_minutes ?? 60;
-    const endMinute = hour * 60 + durationMinutes;
-    if (endMinute > 19 * 60) throw AppError.conflict('The selected service does not fit within the studio working hours');
+    const endMinute = startMinute + durationMinutes;
     const endTime = `${String(Math.floor(endMinute / 60)).padStart(2, '0')}:${String(endMinute % 60).padStart(2, '0')}`;
     const studioNow = getStudioDateAndTime();
     if (bookingDate < studioNow.date || (bookingDate === studioNow.date && startTime <= studioNow.time)) {
@@ -1104,7 +1105,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
       const occupiedStart = `${String(occupiedHour).padStart(2, '0')}:00`;
       const occupiedEnd = `${String(occupiedHour + 1).padStart(2, '0')}:00`;
       const bookedCount = await countBookingsOverlappingHour(client, bookingDate, occupiedStart, occupiedEnd, id);
-      if (bookedCount >= 4) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity of 4`);
+      if (bookedCount >= studioSettings.hourlyCapacity) throw AppError.conflict(`The ${occupiedStart} booking hour has reached its capacity`);
     }
 
     const selectedResult = await client.query('SELECT inspiration_id FROM studio_booking_inspirations WHERE booking_id = $1 ORDER BY inspiration_id', [id]);
@@ -1131,7 +1132,7 @@ export async function submitStudioBookingDraft(id: string, customerId: string): 
       additional_photo_charges = 0, makeup_start_date = NULL, makeup_start_time = NULL,
       makeup_end_date = NULL, makeup_end_time = NULL WHERE id = $1`,
     [id, bookingDate, startTime, endTime, JSON.stringify(catalog.items), catalog.total,
-      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, env.studioAdditionalPhotoRate,
+      calculateStudioDeposit(catalog.total, await getPhotographyDepositPercentage(client)), catalog.includedPhotoAllowance, await getAdditionalPhotoRate(client),
       pricingOptionId, pricingPackageId, JSON.stringify(selectedAddonIds)]);
         await createPendingReferralReward(client,'studio',id);
     const booking = await loadBooking(client, id, customerId, true);

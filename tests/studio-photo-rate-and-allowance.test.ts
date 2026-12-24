@@ -30,17 +30,22 @@ test('admin rate can be read and updated through admin-protected settings routes
   assert.throws(() => validateSettingValue('additionalPhotoRate', true), /non-negative monetary amount/);
 });
 
-test('booking financial summary sources allowance from its package and rate from the live setting', () => {
+test('new booking snapshots use the database rate and booking summaries use the saved booking rate', () => {
   assert.match(bookingRepository, /pp\.included_soft_copy_count FROM studio_pricing_packages pp WHERE pp\.id = b\.pricing_package_id/);
   assert.match(bookingRepository, /SELECT value FROM settings WHERE key = 'additionalPhotoRate'/);
+  assert.match(bookingRepository, /await getAdditionalPhotoRate\(client\)/);
+  assert.match(bookingRepository, /row\['additional_photo_rate_snapshot'\], 0/);
+  assert.doesNotMatch(bookingRepository, /configured_additional_photo_rate/);
   assert.match(bookingRepository, /includedPhotoAllowance,\s*additionalPhotoCount:/);
   assert.match(bookingRepository, /additionalPhotoRate,\s*additionalPhotoCharges:/);
 });
 
-test('customer gallery detail route is existing and detail response joins booking package and live setting', () => {
+test('customer gallery detail uses the booking snapshot rate for summaries and selection pricing', () => {
   assert.match(galleryRoutes, /router\.get\('\/:id', getMyStudioGalleryDetails\)/);
   assert.match(galleryRepository, /pp\.included_soft_copy_count, b\.included_photo_allowance_snapshot/);
-  assert.match(galleryRepository, /SELECT value FROM settings WHERE key = 'additionalPhotoRate'/);
+  assert.doesNotMatch(galleryRepository, /SELECT value FROM settings WHERE key = 'additionalPhotoRate'/);
+  assert.match(galleryRepository, /additionalPhotoRate: nonNegativeNumberOr\(row\['additional_photo_rate_snapshot'\], 0\)/);
+  assert.match(galleryRepository, /Number\(booking\['additional_photo_rate_snapshot'\]\)/);
   assert.match(galleryRepository, /includedPhotoAllowance: nonNegativeNumberOr/);
   assert.match(galleryRepository, /additionalPhotoRate: nonNegativeNumberOr/);
 });

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
-import { env } from '../config/env.js';
 import { enqueueStudioNotification } from './studio-integrations.repository.js';
 import { calculateStudioBookingFinancialSummary, type StudioBookingFinancialSummary } from '../utils/studio-booking-finance.js';
 import type {
@@ -15,7 +14,6 @@ const gallerySummarySelect = `SELECT g.id, g.booking_id, g.title, g.status, g.se
   b.booking_date, p.id AS customer_id, p.full_name AS customer_name, p.email AS customer_email,
   p.phone AS customer_phone, s.id AS service_id, s.name AS service_name, s.slug AS service_slug,
   COALESCE(pp.included_soft_copy_count, b.included_photo_allowance_snapshot, 0) AS included_photo_allowance,
-  (SELECT value FROM settings WHERE key = 'additionalPhotoRate') AS configured_additional_photo_rate,
   b.additional_photo_rate_snapshot, b.booking_total, b.shoot_cost_snapshot, b.initial_deposit_required,
   b.included_photo_allowance_snapshot, b.additional_photo_count, b.additional_photo_charges,
   COALESCE((SELECT SUM(COALESCE(sp.actual_amount, sp.amount)) FROM studio_booking_payments sp
@@ -52,8 +50,7 @@ function financialSummary(row: Record<string, unknown>): StudioBookingFinancialS
     initialDepositRequired: row['initial_deposit_required'] === null ? null : Number(row['initial_deposit_required']),
     includedPhotoAllowance: nonNegativeNumberOr(row['included_photo_allowance'], Number(row['included_photo_allowance_snapshot'] ?? 0)),
     additionalPhotoCount: Number(row['additional_photo_count'] ?? 0),
-    additionalPhotoRate: nonNegativeNumberOr(row['configured_additional_photo_rate'],
-      nonNegativeNumberOr(row['additional_photo_rate_snapshot'], env.studioAdditionalPhotoRate)),
+    additionalPhotoRate: nonNegativeNumberOr(row['additional_photo_rate_snapshot'], 0),
     additionalPhotoCharges: row['additional_photo_charges'] === null ? null : Number(row['additional_photo_charges']),
     totalPaidApproved: Number(row['paid_total'] ?? 0),
     paidShoot: Number(row['paid_shoot'] ?? 0),
@@ -132,8 +129,7 @@ async function findDetail(client: PoolClient | typeof pool, id: string, customer
     service: row['service_id'] ? { id: row['service_id'] as string, name: row['service_name'] as string, slug: row['service_slug'] as string } : null,
     bookingTime: { startTime: String(row['booked_start_time']).slice(0, 5), endTime: String(row['booked_end_time']).slice(0, 5) },
     includedPhotoAllowance: nonNegativeNumberOr(row['included_photo_allowance'], 0),
-    additionalPhotoRate: nonNegativeNumberOr(row['configured_additional_photo_rate'],
-      nonNegativeNumberOr(row['additional_photo_rate_snapshot'], env.studioAdditionalPhotoRate)),
+    additionalPhotoRate: nonNegativeNumberOr(row['additional_photo_rate_snapshot'], 0),
     originalPhotos: (photoResult.rows as Record<string, unknown>[]).map(photo),
   };
   if (canViewEditedPhotos) gallery.editedPhotos = (editResult.rows as Record<string, unknown>[]).map(edit);

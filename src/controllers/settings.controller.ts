@@ -4,6 +4,8 @@ import { findSettingByKey } from '../repositories/settings.repository.js';
 import { AppError } from '../utils/AppError.js';
 import { sendSuccess } from '../utils/response.js';
 import { z } from 'zod';
+import { studioHourlyCapacitySchema, studioOperatingHoursSchema, photographyDepositPercentageSchema } from '../validators/studio-settings.validator.js';
+import { getStudioScheduleSettings, STUDIO_HOURLY_CAPACITY_KEY, STUDIO_OPERATING_HOURS_KEY } from '../services/studio-settings.service.js';
 
 const patchSettingSchema = z.object({
   value: z.union([z.string(), z.boolean()]).nullable().optional(),
@@ -28,6 +30,12 @@ export function validateSettingValue(key: string, value: string | boolean | null
       throw AppError.badRequest('additionalPhotoRate must be a non-negative monetary amount with at most two decimal places');
     }
     return amount;
+  }
+  if (key === 'photography_deposit_percentage') {
+    if (typeof value !== 'string') throw AppError.badRequest('photography_deposit_percentage must be a number between 0 and 100');
+    const parsed = photographyDepositPercentageSchema.safeParse(value);
+    if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid photography deposit percentage');
+    return String(parsed.data);
   }
   if (booleanSettingKeys.has(key)) {
     if (typeof value === 'boolean') return String(value);
@@ -76,6 +84,38 @@ export async function getAdditionalPhotoRate(_req: Request, res: Response, next:
     const value = Number(setting.value);
     if (!Number.isFinite(value) || value < 0) throw new AppError('Additional photo rate setting is invalid');
     sendSuccess(res, 'Additional photo rate retrieved', { key: setting.key, value });
+  } catch (err) { next(err); }
+}
+
+export async function getStudioOperatingHours(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { operatingHours } = await getStudioScheduleSettings();
+    sendSuccess(res, 'Studio operating hours retrieved', { key: STUDIO_OPERATING_HOURS_KEY, valueJson: operatingHours });
+  } catch (err) { next(err); }
+}
+
+export async function updateStudioOperatingHours(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const parsed = z.object({ valueJson: studioOperatingHoursSchema }).strict().safeParse(req.body);
+    if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio operating hours');
+    const setting = await patchSetting(STUDIO_OPERATING_HOURS_KEY, undefined, parsed.data.valueJson);
+    sendSuccess(res, 'Studio operating hours updated', setting);
+  } catch (err) { next(err); }
+}
+
+export async function getStudioHourlyCapacity(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { hourlyCapacity } = await getStudioScheduleSettings();
+    sendSuccess(res, 'Studio hourly capacity retrieved', { key: STUDIO_HOURLY_CAPACITY_KEY, value: hourlyCapacity });
+  } catch (err) { next(err); }
+}
+
+export async function updateStudioHourlyCapacity(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const parsed = z.object({ value: studioHourlyCapacitySchema }).strict().safeParse(req.body);
+    if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid Studio hourly capacity');
+    const setting = await patchSetting(STUDIO_HOURLY_CAPACITY_KEY, String(parsed.data.value));
+    sendSuccess(res, 'Studio hourly capacity updated', setting);
   } catch (err) { next(err); }
 }
 

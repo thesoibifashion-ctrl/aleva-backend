@@ -44,7 +44,11 @@ export async function requestCode(req: Request, res: Response, next: NextFunctio
     const parsed = requestCodeSchema.safeParse(req.body);
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body');
     const code = await requestEmailLoginCode(parsed.data.email);
-    await sendEmail({ to: parsed.data.email, subject: 'Your Aleva sign-in code', html: buildAuthCodeEmail(code) });
+    if (env.nodeEnv === 'development') {
+      console.info(`[DEV OTP] Email: ${parsed.data.email} | OTP: ${code}`);
+    } else {
+      await sendEmail({ to: parsed.data.email, subject: 'Your Aleva sign-in code', html: buildAuthCodeEmail(code) });
+    }
     sendSuccess(res, 'Sign-in code sent');
   } catch (error) {
     next(error);

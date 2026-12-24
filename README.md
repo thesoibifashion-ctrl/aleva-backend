@@ -1198,7 +1198,7 @@ Studio booking endpoints require an authenticated customer token. Drafts are own
 - `GET /api/studio/bookings/:id` retrieves an owned submitted booking.
 - `GET /api/studio/bookings` lists the authenticated customer's submitted booking history.
 
-Submission changes status to `pending_review`. It revalidates the active service, admin block state, studio working hours, hourly capacity, service-linked active inspirations, required session location and attendee count. The service duration determines the booking end time and must fit within working hours. A transaction-scoped advisory lock serializes booking submissions and block changes for a date before capacity is counted, preventing concurrent submissions from exceeding four reservations in an hour. Submitted schedules and makeup-look prices are stored as snapshots. Migrations 033–040 update booking lifecycle and capacity constraints.
+Submission changes status to `pending_review`. It revalidates the active service, admin block state, configured Studio operating hours and hourly capacity, service-linked active inspirations, required session location and attendee count. The service duration determines the booking end time and must fit within working hours. A transaction-scoped advisory lock serializes booking submissions and block changes for a date before capacity is counted, preventing concurrent submissions from exceeding the configured hourly capacity. Submitted schedules and makeup-look prices are stored as snapshots. Migrations 033–040 update booking lifecycle and capacity constraints; migration 063 seeds the admin-configurable Studio schedule and capacity.
 
 Admin and super-admin booking management endpoints are under `/api/admin/studio`:
 
