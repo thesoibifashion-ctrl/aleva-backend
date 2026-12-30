@@ -20,7 +20,7 @@ test('auth validates and persists attribution for email and Google login without
  const validator=source('../src/validators/auth.validator.ts');
  const auth=source('../src/services/auth.service.ts');
  const controller=source('../src/controllers/auth.controller.ts');
- assert.match(validator,/referralCode: z\.string\(\)\.trim\(\)/);
+ assert.match(validator,/referralCode: z\.preprocess[\s\S]*z\.string\(\)\.trim\(\)\.min\(4\)\.max\(16\)\.optional\(\)/);
  assert.match(auth,/await attributeReferral\(user\.id, referralCode\)/g);
  assert.match(controller,/createGoogleReferralState/);
  assert.match(controller,/consumeGoogleReferralState/);
