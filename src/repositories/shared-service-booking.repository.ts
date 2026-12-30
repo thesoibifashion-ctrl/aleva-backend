@@ -400,7 +400,9 @@ async function createAttempt(client: PoolClient, type: SharedServiceType, bookin
   const summary = calculateSharedServiceFinancialSummary(Number(booking['booking_total']), Number(booking['initial_deposit_required']), approved);
   if (summary.totalOutstanding <= 0) throw AppError.conflict('Service booking is fully paid');
   const firstPayment = approved.length === 0;
-  const amount = resolveSharedServicePaymentAmount(requestedAmount, firstPayment, summary);
+  const amount = requestedAmount ?? (method === 'paystack'
+    ? summary.totalOutstanding
+    : resolveSharedServicePaymentAmount(undefined, firstPayment, summary));
   if (!Number.isFinite(amount) || amount <= 0) throw AppError.badRequest('Payment amount must be greater than zero');
   if (firstPayment && toMinorUnits(amount) < toMinorUnits(summary.initialDepositRequired)) {
     throw AppError.badRequest('The initial payment must be at least the configured initial deposit');
@@ -457,7 +459,7 @@ export async function findSharedServicePaystackPaymentByReference(reference: str
     isTest: Boolean(row['is_test']),
   } : null;
 }
-export async function completeSharedServicePaystackPayment(reference: string, outcome: 'paid' | 'failed', verifiedAmount?: number): Promise<{
+export async function completeSharedServicePaystackPayment(reference: string, outcome: 'paid' | 'failed', verifiedAmount?: number, verifiedFeeAmount?: number): Promise<{
   id: string; bookingId: string; status: SharedServicePayment['paymentStatus'];
 }> {
   return transaction(async (client) => {
@@ -475,9 +477,9 @@ export async function completeSharedServicePaystackPayment(reference: string, ou
       if (toMinorUnits(Number((expected.rows[0] as { amount: number }).amount)) !== toMinorUnits(verifiedAmount!)) {
         throw AppError.badRequest('Verified Paystack amount does not match the initiated amount');
       }
-      await client.query(`UPDATE service_booking_payments SET payment_status = 'paid', actual_amount = $2,
+      await client.query(`UPDATE service_booking_payments SET payment_status = 'paid', actual_amount = $2, paystack_fee_amount = $3,
         approved_at = COALESCE(approved_at, now()), submitted_at = COALESCE(submitted_at, now())
-        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id, verifiedAmount]);
+        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id, verifiedAmount, verifiedFeeAmount ?? null]);
     } else {
       await client.query(`UPDATE service_booking_payments SET payment_status = 'failed'
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);

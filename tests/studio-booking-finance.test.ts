@@ -52,7 +52,7 @@ test('first bank-transfer payment retains the exact-deposit rule', () => {
 
 test('Paystack initializes the selected amount and persists the verified amount', () => {
   assert.match(paystackService, /amount: Math\.round\(payment\.amount \* 100\)/);
-  assert.match(paystackService, /completeStudioPaystackPayment\(reference, 'paid', transaction\.amount \/ 100\)/);
+  assert.match(paystackService, /completeStudioPaystackPayment\(reference, 'paid', transaction\.amount \/ 100, feeAmount\)/);
   assert.match(bookingRepository, /actual_amount = \$2/);
   assert.match(bookingRepository, /SUM\(COALESCE\(sp\.actual_amount, sp\.amount\)\)/);
 });

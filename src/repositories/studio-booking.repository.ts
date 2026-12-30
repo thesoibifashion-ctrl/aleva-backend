@@ -947,6 +947,7 @@ export async function completeStudioPaystackPayment(
   reference: string,
   outcome: 'paid' | 'failed',
   verifiedAmount?: number,
+  verifiedFeeAmount?: number,
 ): Promise<{ id: string; bookingId: string; status: StudioBookingPayment['paymentStatus'] }> {
   const client = await pool.connect();
   try {
@@ -967,9 +968,9 @@ export async function completeStudioPaystackPayment(
       if (!Number.isFinite(verifiedAmount) || (verifiedAmount ?? 0) <= 0) {
         throw AppError.badRequest('Verified Paystack amount is required to complete payment');
       }
-      await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid', actual_amount = $2,
+      await client.query(`UPDATE studio_booking_payments SET payment_status = 'paid', actual_amount = $2, paystack_fee_amount = $3,
         approved_at = COALESCE(approved_at, now()), submitted_at = COALESCE(submitted_at, now())
-        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id, verifiedAmount]);
+        WHERE id = $1 AND payment_status IN ('initializing', 'pending', 'failed')`, [payment.id, verifiedAmount, verifiedFeeAmount ?? null]);
     } else {
       await client.query(`UPDATE studio_booking_payments SET payment_status = 'failed'
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);

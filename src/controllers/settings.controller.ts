@@ -6,6 +6,7 @@ import { sendSuccess } from '../utils/response.js';
 import { z } from 'zod';
 import { studioHourlyCapacitySchema, studioOperatingHoursSchema, photographyDepositPercentageSchema } from '../validators/studio-settings.validator.js';
 import { getStudioScheduleSettings, STUDIO_HOURLY_CAPACITY_KEY, STUDIO_OPERATING_HOURS_KEY } from '../services/studio-settings.service.js';
+import { formatBookkeepingDate, toPostgresDate } from '../utils/bookkeeping-date.js';
 
 const patchSettingSchema = z.object({
   value: z.union([z.string(), z.boolean()]).nullable().optional(),
@@ -37,6 +38,16 @@ export function validateSettingValue(key: string, value: string | boolean | null
     if (!parsed.success) throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid photography deposit percentage');
     return String(parsed.data);
   }
+  if (key === 'bookkeeping_refund_percentage') {
+    const parsed = typeof value === 'string' && /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) throw AppError.badRequest('bookkeeping_refund_percentage must be a number from 0 to 100');
+    return String(parsed);
+  }
+  if (key === 'bookkeeping_start_date') {
+    const normalized = typeof value === 'string' ? toPostgresDate(value) : null;
+    if (!normalized) throw AppError.badRequest('bookkeeping_start_date must be a valid YYYY-MM-DD date');
+    return normalized;
+  }
   if (booleanSettingKeys.has(key)) {
     if (typeof value === 'boolean') return String(value);
     if (value === 'true' || value === 'false') return value;
@@ -58,7 +69,9 @@ export async function listSettings(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const settings = await getAllSettings();
+    const settings = (await getAllSettings()).map((setting) => setting.key === 'bookkeeping_start_date' && setting.value
+      ? { ...setting, value: formatBookkeepingDate(setting.value) }
+      : setting);
     sendSuccess(res, 'Settings retrieved', settings);
   } catch (err) {
     next(err);
@@ -130,7 +143,9 @@ export async function updateSetting(
       throw AppError.badRequest(parsed.error.issues[0]?.message ?? 'Invalid request body');
     }
     const setting = await patchSetting(req.params['key'] as string, validateSettingValue(req.params['key'] as string, parsed.data.value), parsed.data.valueJson);
-    sendSuccess(res, 'Setting updated', setting);
+    sendSuccess(res, 'Setting updated', setting.key === 'bookkeeping_start_date' && setting.value
+      ? { ...setting, value: formatBookkeepingDate(setting.value) }
+      : setting);
   } catch (err) {
     next(err);
   }

@@ -75,7 +75,8 @@ export async function verifyStudioBookingPayment(reference: string): Promise<{
       paymentId: payment.id, bookingId: payment.bookingId,
       amountKobo: Math.round(payment.amount * 100), reference,
     }, transaction)) throw AppError.badRequest('Paystack transaction is not a successful Studio payment');
-    const completed = await completeStudioPaystackPayment(reference, 'paid', transaction.amount / 100);
+    const feeAmount = Number.isFinite(transaction.fees) && (transaction.fees ?? -1) >= 0 ? transaction.fees! / 100 : undefined;
+    const completed = await completeStudioPaystackPayment(reference, 'paid', transaction.amount / 100, feeAmount);
     return {
       paymentId: completed.id, ...(payment.isTest ? {} : { bookingId: completed.bookingId }),
       paymentStatus: completed.status === 'paid' ? 'paid' : 'pending', amount: payment.amount, currency: 'NGN',

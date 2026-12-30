@@ -123,6 +123,10 @@
     {
       "name": "Makeup",
       "description": "Public makeup services and admin makeup service management."
+    },
+    {
+      "name": "Bookkeeping",
+      "description": "Admin-only cash-basis financial records, reports, accounts, budgets and refund management."
     }
   ],
   "paths": {
@@ -11131,7 +11135,7 @@
           "Settings"
         ],
         "summary": "Get",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
+        "description": "Requires a Bearer JWT and admin or super_admin role. The bookkeeping_start_date setting value is serialized as YYYY-MM-DD; other setting values retain their existing formats.",
         "operationId": "admin_settings_get",
         "responses": {
           "200": {
@@ -11218,7 +11222,7 @@
           "Settings"
         ],
         "summary": "Patch Key",
-        "description": "Requires a Bearer JWT and admin or super_admin role. Customer operations are scoped to the authenticated customer's own resources.",
+        "description": "Requires a Bearer JWT and admin or super_admin role. When key is bookkeeping_start_date, value is a date-only string in YYYY-MM-DD format in requests and responses; storage remains PostgreSQL-safe ISO date text.",
         "operationId": "admin_settings_patch_key",
         "responses": {
           "200": {
@@ -19798,6 +19802,2992 @@
             "description": "Admin reward records"
           }
         }
+      }
+    },
+    "/api/admin/bookkeeping/overview": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET overview",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_overview",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/income": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET income",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_income",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/income/manual": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST manual",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_income_manual",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/income/manual/{id}": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_income_manual_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH manual income",
+        "description": "Requires admin or super_admin. Supply at least one editable field. Payment history and amountReceived are read-only; totalAmount cannot be lower than the amount already received. The returned status and outstandingBalance are recalculated.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_income_manual_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "customerName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "customerEmail": {
+                    "type": "string",
+                    "format": "email",
+                    "nullable": true,
+                    "maxLength": 255
+                  },
+                  "customerPhone": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 50
+                  },
+                  "serviceCategory": {
+                    "type": "string",
+                    "enum": [
+                      "photography",
+                      "makeup",
+                      "videography",
+                      "rentals",
+                      "other_income"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  },
+                  "totalAmount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "multipleOf": 0.01
+                  },
+                  "incomeDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "example": "2026-12-25",
+                    "description": "Date-only value in YYYY-MM-DD format."
+                  },
+                  "notes": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 10000
+                  }
+                }
+              },
+              "example": {
+                "totalAmount": 150000,
+                "notes": "Updated booking details"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated bookkeeping record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Bookkeeping request completed",
+                  "data": {
+                    "id": "3e2b3b99-1d8d-4c7f-8e31-930f894b0041",
+                    "customerName": "Ada Example",
+                    "customerEmail": "ada@example.com",
+                    "customerPhone": null,
+                    "serviceCategory": "photography",
+                    "description": "Studio booking balance",
+                    "totalAmount": 150000,
+                    "incomeDate": "2026-12-26",
+                    "notes": null,
+                    "amountReceived": 50000,
+                    "outstandingBalance": 100000,
+                    "status": "partially_paid",
+                    "payments": [
+                      {
+                        "id": "4b957c0a-c737-4e1f-8a63-4100de42f021",
+                        "amount": 50000,
+                        "paidOn": "2026-12-26",
+                        "paymentMethod": "bank_transfer",
+                        "financialAccountId": "d959286b-574a-4a61-b036-7965daf74413",
+                        "reference": "REF-100",
+                        "createdAt": "2026-12-26T10:00:00.000Z"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed or violates a bookkeeping amount rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/income/manual/{id}/payments": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST payments",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_income_manual_by_id_payments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/expenses": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET expenses",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_expenses",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST expenses",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_expenses",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/expenses/{id}": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_expenses_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH expense",
+        "description": "Requires admin or super_admin. Supply at least one editable field. amountPaid and payment history are read-only. The category must be active, and totalAmount cannot be lower than the amount already paid. Outstanding balance and status are recalculated. dueDate updates the recurring expense due date when present.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_expenses_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                  "categoryId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 5000
+                  },
+                  "totalAmount": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "multipleOf": 0.01
+                  },
+                  "expenseDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "example": "2026-12-25",
+                    "description": "Date-only value in YYYY-MM-DD format."
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "example": "2026-12-25",
+                    "description": "Date-only value in YYYY-MM-DD format."
+                  },
+                  "vendorId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "nullable": true
+                  },
+                  "serviceCategory": {
+                    "type": "string",
+                    "enum": [
+                      "photography",
+                      "makeup",
+                      "videography",
+                      "rentals",
+                      "other"
+                    ],
+                    "nullable": true
+                  },
+                  "notes": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 10000
+                  },
+                  "receiptUrl": {
+                    "type": "string",
+                    "format": "uri",
+                    "nullable": true
+                  }
+                }
+              },
+              "example": {
+                "totalAmount": 50000,
+                "dueDate": "2027-01-05"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated bookkeeping record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Bookkeeping request completed",
+                  "data": {
+                    "id": "82bdd18b-7231-47ac-b9f3-0d3cae726f8d",
+                    "categoryId": "aa98f337-ccfc-4c94-bad1-e5cd4b09e899",
+                    "categoryName": "Equipment maintenance",
+                    "description": "Camera repair",
+                    "totalAmount": 45000,
+                    "amountPaid": 10000,
+                    "outstandingBalance": 35000,
+                    "status": "partially_paid",
+                    "expenseDate": "2026-12-26",
+                    "dueDate": "2027-01-05",
+                    "vendorId": null,
+                    "vendorName": null,
+                    "serviceCategory": "photography",
+                    "notes": null,
+                    "receiptUrl": "https://example.com/receipt.jpg",
+                    "payments": [
+                      {
+                        "id": "9840613a-22db-48f9-abd3-9aeed331d667",
+                        "amount": 10000,
+                        "paidOn": "2026-12-26",
+                        "paymentMethod": "cash",
+                        "financialAccountId": "d959286b-574a-4a61-b036-7965daf74413",
+                        "reference": null,
+                        "proofUrl": null
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed or violates a bookkeeping amount rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          },
+          "404": {
+            "description": "Record not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/expenses/{id}/payments": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST payments",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_expenses_by_id_payments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/expense-categories": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET expense-categories",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_expense_categories",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST expense-categories",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_expense_categories",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/expense-categories/{id}": {
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_expense_categories_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/vendors": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET vendors",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_vendors",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST vendors",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_vendors",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/vendors/{id}": {
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_vendors_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/vendors/{id}/payments": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET payments",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_vendors_by_id_payments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/accounts": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET accounts",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_accounts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST accounts",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_accounts",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/accounts/{id}": {
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_accounts_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/transfers": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST transfers",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_transfers",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/budgets": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET budgets",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Each category-linked budget reports its allocation, totalSpent, remainingBalance, and percentageUsed. totalSpent sums matching expenses' full totalAmount within the budget dates, including unpaid amounts once; payment rows are not counted separately. Monetary amounts are in NGN.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_budgets",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST budgets",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Supply categoryId, amount, YYYY-MM-DD startDate/endDate, and periodType. Spending figures are derived from full matching expense totals in this category and date range. Monetary amounts are in NGN.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_budgets",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/budgets/{id}": {
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Budget allocation, category, and date range may be updated. Spending figures are recalculated from matching expenses. Monetary amounts are in NGN.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_budgets_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/recurring-bills": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET recurring-bills",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_recurring_bills",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST recurring-bills",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_recurring_bills",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/recurring-bills/{id}": {
+      "patch": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "PATCH {id}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_patch_api_admin_bookkeeping_recurring_bills_by_id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/recurring-bills/{id}/generate": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST generate",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_recurring_bills_by_id_generate",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/refunds": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET refunds",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_refunds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      },
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST refunds",
+        "description": "Requires an authorized admin or super_admin. Calculates the 20 percent withheld booking policy for studio and shared-service bookings. policyPercentage is 80 and calculatedAmount is the formula result; an optional amount can request less but not more. Rewards count toward eligibility but are never paid out as money. Monetary amounts are in NGN.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_refunds",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Refund created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["bookingType", "bookingId", "reason"],
+                "properties": {
+                  "bookingType": {"type": "string", "enum": ["studio", "shared_service"]},
+                  "bookingId": {"type": "string", "format": "uuid"},
+                  "sourcePaymentId": {"type": "string", "format": "uuid", "nullable": true},
+                  "amount": {"type": "number", "exclusiveMinimum": 0},
+                  "reason": {"type": "string", "minLength": 1, "maxLength": 5000}
+                },
+                "additionalProperties": false
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/refunds/{id}/approve": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST approve",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_refunds_by_id_approve",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/refunds/{id}/reject": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST reject",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Idempotency-Key is required where documented.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_refunds_by_id_reject",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "description": "Validated by the corresponding schema in src/validators/bookkeeping.validator.ts. Date-only payload fields use YYYY-MM-DD; timestamps remain ISO 8601 date-time values."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/refunds/{id}/payments": {
+      "post": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "POST payments",
+        "description": "Requires an authorized admin or super_admin. This endpoint records a payout that has already been made manually outside Aleva; it never initiates a payment. Only a successful recorded payout reduces bookkeeping income. Monetary amounts are in NGN.",
+        "operationId": "bookkeeping_post_api_admin_bookkeeping_refunds_by_id_payments",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Manual refund payout recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["amount", "refundDate", "paymentMethod", "financialAccountId"],
+                "properties": {
+                  "amount": {"type": "number", "exclusiveMinimum": 0},
+                  "refundDate": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "example": "2026-12-27"},
+                  "paymentMethod": {"type": "string", "enum": ["cash", "bank_transfer", "paystack", "card", "other"]},
+                  "financialAccountId": {"type": "string", "format": "uuid"},
+                  "sourcePaymentId": {"type": "string", "format": "uuid", "description": "Optional successful booking payment used to enforce the unrefunded source balance."},
+                  "proofUrl": {"type": "string", "format": "uri", "nullable": true}
+                },
+                "additionalProperties": false
+              },
+              "description": "Record the amount, date and method of an already completed manual payout. Amount cannot exceed the approved unpaid refund balance. A supplied sourcePaymentId must be a successful cash payment for this booking and cannot be over-refunded."
+            }
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/transactions": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET transactions",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_transactions",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/reports/{name}": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET {name}",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_reports_by_name",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "profit-and-loss",
+                "income",
+                "expenses",
+                "monthly",
+                "yearly",
+                "income-by-service",
+                "expenses-by-category",
+                "payment-methods",
+                "refunds",
+                "outstanding-bookings",
+                "budget-performance",
+                "service-profitability"
+              ]
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/activity": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "GET activity",
+        "description": "Requires a Bearer JWT and admin or super_admin role. Monetary amounts are in NGN. Financial create/payment requests require an Idempotency-Key header.",
+        "operationId": "bookkeeping_get_api_admin_bookkeeping_activity",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/admin/bookkeeping/income/bookings": {
+      "get": {
+        "tags": [
+          "Bookkeeping"
+        ],
+        "summary": "List booking income and balances",
+        "description": "Returns booking total, cumulative confirmed contributions, external cash received, and outstanding amount for bookings with payments in the selected date range. Test bookings are excluded.",
+        "operationId": "bookkeeping_booking_income_list",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "example": "2026-12-25",
+              "description": "Date-only value in YYYY-MM-DD format."
+            },
+            "description": "Inclusive date-only filter in YYYY-MM-DD format."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking income and balances",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        },
+        "x-response-fields": "All response properties are serialized in camelCase, including nested objects and arrays.",
+        "x-date-only-format": "YYYY-MM-DD; timestamps remain ISO 8601 date-time."
+      }
+    },
+    "/api/studio/bookings/{id}/refunds": {
+      "get": {
+        "tags": ["Studio Bookings"],
+        "summary": "List refund requests for a photography booking",
+        "description": "The authenticated customer can view refund requests for their own photography booking. Refund request statuses are pending, approved, processing, failed, rejected, and paid.",
+        "operationId": "studio_booking_list_refund_requests",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Refund requests retrieved","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"}}}},"401":{"description":"Authentication required"},"403":{"description":"Customer role required"},"404":{"description":"Booking not found or not owned by the customer"}},
+        "x-response-fields": "Response properties use camelCase. Date-only values use YYYY-MM-DD."
+      },
+      "post": {
+        "tags": ["Studio Bookings"],
+        "summary": "Request a photography booking refund",
+        "description": "The authenticated customer can request a refund for their own photography booking. Requires a non-empty reason of at most 5000 characters. Only submitted, non-test bookings before their scheduled start in pending_review or in_progress status are eligible. The policy withholds 20 percent of total; calculatedAmount is max(0, min(cash payments + rewards used - withheld, cash payments) - prior successful refunds). If the customer has paid exactly the booking's required deposit and calculatedAmount is zero, the request is still recorded with amount 0 and an eligibilityNote explaining that the deposit is non-refundable. Rewards are never paid out as cash.",
+        "operationId": "studio_booking_create_refund_request",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["reason"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":5000}},"additionalProperties":false}}}},
+        "responses": {"201":{"description":"Refund request submitted","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"}}}},"400":{"description":"Invalid reason"},"401":{"description":"Authentication required"},"403":{"description":"Customer role required"},"404":{"description":"Booking not found or not owned by the customer"},"409":{"description":"Booking is not eligible, has an active refund request, or has no refundable amount"}},
+        "x-response-fields": "Response properties use camelCase. Date-only values use YYYY-MM-DD."
+      }
+    },
+    "/api/service-bookings/{type}/{id}/refunds": {
+      "get": {
+        "tags": ["Shared service bookings"],
+        "summary": "List refund requests for a shared-service booking",
+        "description": "Requires authentication as a customer. type is makeup, videography, or rentals. The booking must belong to the authenticated customer.",
+        "operationId": "shared_service_booking_list_refund_requests",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"type","in":"path","required":true,"schema":{"type":"string","enum":["makeup","videography","rentals"]}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "responses": {"200":{"description":"Refund requests retrieved","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"}}}},"400":{"description":"Invalid booking type"},"401":{"description":"Authentication required"},"404":{"description":"Booking not found or not owned by the customer"}},
+        "x-response-fields": "Response properties use camelCase. Date-only values use YYYY-MM-DD."
+      },
+      "post": {
+        "tags": ["Shared service bookings"],
+        "summary": "Request a shared-service booking refund",
+        "description": "Requires authentication as a customer. type is makeup, videography, or rentals. Requires a non-empty reason of at most 5000 characters. Only non-test bookings before their scheduled start in pending_review or in_progress status are eligible. The policy withholds 20 percent of total; calculatedAmount is max(0, min(cash payments + rewards used - withheld, cash payments) - prior successful refunds). If the customer has paid exactly the booking's required deposit and calculatedAmount is zero, the request is still recorded with amount 0 and an eligibilityNote explaining that the deposit is non-refundable. Rewards are never paid out as cash.",
+        "operationId": "shared_service_booking_create_refund_request",
+        "security": [{"bearerAuth": []}],
+        "parameters": [{"name":"type","in":"path","required":true,"schema":{"type":"string","enum":["makeup","videography","rentals"]}},{"name":"id","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["reason"],"properties":{"reason":{"type":"string","minLength":1,"maxLength":5000}},"additionalProperties":false}}}},
+        "responses": {"201":{"description":"Refund request submitted","content":{"application/json":{"schema":{"$ref":"#/components/schemas/SuccessResponse"}}}},"400":{"description":"Invalid type or reason"},"401":{"description":"Authentication required"},"403":{"description":"Customer role required"},"404":{"description":"Booking not found or not owned by the customer"},"409":{"description":"Booking is not eligible, has an active refund request, or has no refundable amount"}},
+        "x-response-fields": "Response properties use camelCase. Date-only values use YYYY-MM-DD."
       }
     }
   },

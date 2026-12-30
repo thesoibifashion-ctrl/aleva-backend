@@ -1,9 +1,14 @@
 export interface StudioPricingInclusion {
   id: string; name: string; description: string | null; sortOrder: number;
 }
+export interface StudioPricingAddonImage {
+  url: string;
+  publicId: string;
+}
 export interface StudioPricingAddon {
   id: string; serviceId: string; pricingOptionId: string | null; packageId: string | null;
   name: string; description: string | null; price: number; isActive: boolean; sortOrder: number;
+  images: StudioPricingAddonImage[];
 }
 export interface StudioPricingPackage {
   id: string; pricingOptionId: string; name: string; slug: string | null; description: string | null;
@@ -29,6 +34,6 @@ export interface CreateStudioPricingPackageInput {
 export type UpdateStudioPricingPackageInput = Partial<CreateStudioPricingPackageInput>;
 export interface CreateStudioPricingAddonInput {
   name: string; description?: string | null; price: number; pricingOptionId?: string | null;
-  packageId?: string | null; isActive?: boolean; sortOrder?: number;
+  packageId?: string | null; isActive?: boolean; sortOrder?: number; images?: StudioPricingAddonImage[];
 }
 export type UpdateStudioPricingAddonInput = Partial<CreateStudioPricingAddonInput>;

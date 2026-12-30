@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createPricingOptionSchema, createPricingPackageSchema, createPricingAddonSchema } from '../src/validators/studio-pricing.validator.js';
+import { createPricingOptionSchema, createPricingPackageSchema, createPricingAddonSchema, updatePricingAddonSchema } from '../src/validators/studio-pricing.validator.js';
 import { createDirectStudioBookingSchema } from '../src/validators/studio-booking.validator.js';
 
 const serviceId = '11111111-1111-4111-8111-111111111111';
@@ -24,6 +24,19 @@ test('package inclusion update IDs must be unique and add-ons enforce package sc
   ] }).success, false);
   assert.equal(createPricingAddonSchema.safeParse({ name: 'Addon', price: 1, packageId }).success, false);
   assert.equal(createPricingAddonSchema.safeParse({ name: 'Addon', price: 1, pricingOptionId: optionId, packageId }).success, true);
+});
+
+test('studio pricing add-ons accept Cloudinary image arrays and allow clearing them on update', () => {
+  const images = [
+    { url: 'https://res.cloudinary.com/example/image1.jpg', publicId: 'image1' },
+    { url: 'https://res.cloudinary.com/example/image2.jpg', publicId: 'folder/image2' },
+  ];
+  const created = createPricingAddonSchema.safeParse({ name: 'Home service', price: 50_000, images });
+  assert.equal(created.success, true);
+  if (created.success) assert.deepEqual(created.data.images, images);
+
+  assert.equal(updatePricingAddonSchema.safeParse({ images: [] }).success, true);
+  assert.equal(updatePricingAddonSchema.safeParse({ images: [{ url: 'not-a-url', publicId: '' }] }).success, false);
 });
 
 test('booking payload selects database records and cannot submit client supplied pricing', () => {

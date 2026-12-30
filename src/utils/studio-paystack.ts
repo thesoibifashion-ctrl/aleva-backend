@@ -8,6 +8,7 @@ export interface ExpectedStudioPaystackPayment {
 export interface StudioPaystackTransaction {
   status: string;
   amount: number;
+  fees?: number;
   currency: string;
   reference: string;
   metadata?: { studioBookingId?: string; studioPaymentId?: string };

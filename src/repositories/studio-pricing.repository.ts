@@ -3,20 +3,31 @@ import { pool } from '../database/pool.js';
 import { AppError } from '../utils/AppError.js';
 import type {
   CreateStudioPricingAddonInput, CreateStudioPricingOptionInput, CreateStudioPricingPackageInput,
-  StudioPricingAddon, StudioPricingInclusion, StudioPricingOption, StudioPricingPackage,
+  StudioPricingAddon, StudioPricingAddonImage, StudioPricingInclusion, StudioPricingOption, StudioPricingPackage,
   UpdateStudioPricingAddonInput, UpdateStudioPricingOptionInput, UpdateStudioPricingPackageInput,
 } from '../types/studio-pricing.types.js';
 
 const optionFields = 'id, service_id, name, slug, description, is_active, sort_order, created_at, updated_at';
 const packageFields = 'id, pricing_option_id, name, slug, description, outfit_count, price, included_soft_copy_count, is_active, sort_order, created_at, updated_at';
-const addonFields = 'id, service_id, pricing_option_id, package_id, name, description, price, is_active, sort_order, created_at, updated_at';
+const addonFields = 'id, service_id, pricing_option_id, package_id, name, description, price, is_active, sort_order, images, created_at, updated_at';
 const stamp = (v: unknown) => new Date(v as string | Date).toISOString();
+function addonImages(value: unknown): StudioPricingAddonImage[] {
+  if (Array.isArray(value)) return value as StudioPricingAddonImage[];
+  if (typeof value === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed as StudioPricingAddonImage[] : [];
+    } catch { return []; }
+  }
+  return [];
+}
 const mapAddon = (r: Record<string, unknown>): StudioPricingAddon => ({
   id: r['id'] as string, serviceId: r['service_id'] as string,
   pricingOptionId: (r['pricing_option_id'] as string | null) ?? null,
   packageId: (r['package_id'] as string | null) ?? null,
   name: r['name'] as string, description: (r['description'] as string | null) ?? null,
   price: Number(r['price']), isActive: r['is_active'] as boolean, sortOrder: Number(r['sort_order']),
+  images: addonImages(r['images']),
 });
 
 async function inclusionRows(client: PoolClient | typeof pool, packageId: string): Promise<StudioPricingInclusion[]> {
@@ -176,7 +187,7 @@ const packageColumns:Record<string,string>={name:'name',slug:'slug',description:
 export async function updatePricingPackage(id:string,input:UpdateStudioPricingPackageInput):Promise<StudioPricingPackage|null>{return tx(async(c)=>{const vals:unknown[]=[];const sets:string[]=[];for(const[k,col]of Object.entries(packageColumns)){const v=input[k as keyof UpdateStudioPricingPackageInput];if(v!==undefined){vals.push(v);sets.push(`${col}=$${vals.length}`);}}if(sets.length){vals.push(id);const u=await c.query(`UPDATE studio_pricing_packages SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING id`,vals);if(!u.rows.length)return null;}const r=await c.query(`SELECT ${packageFields} FROM studio_pricing_packages WHERE id=$1`,[id]);if(!r.rows[0])return null;await replaceInclusions(c,id,input.inclusions);return mapPackage(c,r.rows[0] as Record<string,unknown>,false);});}
 export async function deletePricingPackage(id:string):Promise<'deleted'|'history'|'missing'>{return tx(async(c)=>{const used=await c.query(`SELECT 1 FROM studio_bookings WHERE pricing_package_id=$1 OR items @> $2::jsonb LIMIT 1`,[id,JSON.stringify([{originalId:id}])]);if(used.rows.length)return'history';const r=await c.query('DELETE FROM studio_pricing_packages WHERE id=$1 RETURNING id',[id]);return r.rows.length?'deleted':'missing';});}
 export async function listPricingAddons(serviceId:string,activeOnly=false):Promise<StudioPricingAddon[]>{return addons(pool,`service_id=$1 ${activeOnly?'AND is_active=true':''}`,[serviceId]);}
-export async function createPricingAddon(serviceId:string,input:CreateStudioPricingAddonInput):Promise<StudioPricingAddon>{const r=await pool.query(`INSERT INTO studio_pricing_addons(service_id,pricing_option_id,package_id,name,description,price,is_active,sort_order) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${addonFields}`,[serviceId,input.pricingOptionId??null,input.packageId??null,input.name,input.description??null,input.price,input.isActive??true,input.sortOrder??0]);return mapAddon(r.rows[0] as Record<string,unknown>);}
-const addonColumns:Record<string,string>={pricingOptionId:'pricing_option_id',packageId:'package_id',name:'name',description:'description',price:'price',isActive:'is_active',sortOrder:'sort_order'};
-export async function updatePricingAddon(id:string,input:UpdateStudioPricingAddonInput):Promise<StudioPricingAddon|null>{const vals:unknown[]=[];const sets:string[]=[];for(const[k,col]of Object.entries(addonColumns)){const v=input[k as keyof UpdateStudioPricingAddonInput];if(v!==undefined){vals.push(v);sets.push(`${col}=$${vals.length}`);}}if(!sets.length)return null;vals.push(id);const r=await pool.query(`UPDATE studio_pricing_addons SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING ${addonFields}`,vals);return r.rows[0]?mapAddon(r.rows[0] as Record<string,unknown>):null;}
+export async function createPricingAddon(serviceId:string,input:CreateStudioPricingAddonInput):Promise<StudioPricingAddon>{const r=await pool.query(`INSERT INTO studio_pricing_addons(service_id,pricing_option_id,package_id,name,description,price,is_active,sort_order,images) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) RETURNING ${addonFields}`,[serviceId,input.pricingOptionId??null,input.packageId??null,input.name,input.description??null,input.price,input.isActive??true,input.sortOrder??0,JSON.stringify(input.images??[])]);return mapAddon(r.rows[0] as Record<string,unknown>);}
+const addonColumns:Record<string,string>={pricingOptionId:'pricing_option_id',packageId:'package_id',name:'name',description:'description',price:'price',isActive:'is_active',sortOrder:'sort_order',images:'images'};
+export async function updatePricingAddon(id:string,input:UpdateStudioPricingAddonInput):Promise<StudioPricingAddon|null>{const vals:unknown[]=[];const sets:string[]=[];for(const[k,col]of Object.entries(addonColumns)){const v=input[k as keyof UpdateStudioPricingAddonInput];if(v!==undefined){vals.push(k==='images'?JSON.stringify(v):v);sets.push(`${col}=$${vals.length}${k==='images'?'::jsonb':''}`);}}if(!sets.length)return null;vals.push(id);const r=await pool.query(`UPDATE studio_pricing_addons SET ${sets.join(',')} WHERE id=$${vals.length} RETURNING ${addonFields}`,vals);return r.rows[0]?mapAddon(r.rows[0] as Record<string,unknown>):null;}
 export async function deletePricingAddon(id:string):Promise<'deleted'|'history'|'missing'>{return tx(async(c)=>{const used=await c.query(`SELECT 1 FROM studio_bookings WHERE items @> $1::jsonb LIMIT 1`,[JSON.stringify([{originalId:id}])]);if(used.rows.length)return'history';const r=await c.query('DELETE FROM studio_pricing_addons WHERE id=$1 RETURNING id',[id]);return r.rows.length?'deleted':'missing';});}

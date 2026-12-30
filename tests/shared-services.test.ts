@@ -220,7 +220,7 @@ test('service payments use shared deposit minimum rules, separate records and ve
   assert.match(bookingRepository, /payment_method !== 'bank_transfer'/);
   assert.match(paystackService, /metadata: \{ sharedServiceBookingId: bookingId, sharedServicePaymentId: payment\.id, sharedServiceType: type \}/);
   assert.match(paystackService, /tx\.amount !== Math\.round\(payment\.amount \* 100\)/);
-  assert.match(paystackService, /completeSharedServicePaystackPayment\(reference, 'paid', tx\.amount \/ 100\)/);
+  assert.match(paystackService, /completeSharedServicePaystackPayment\(reference, 'paid', tx\.amount \/ 100, feeAmount\)/);
   assert.match(paystackRouter, /service-bookings\/verify\/:reference/);
 });
 

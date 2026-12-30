@@ -11,7 +11,7 @@ import type { SharedServiceType } from '../types/shared-service.types.js';
 const paystack = axios.create({ baseURL: 'https://api.paystack.co', timeout: 15_000,
   headers: { Authorization: `Bearer ${env.paystackSecretKey}` } });
 interface Transaction {
-  status: string; reference: string; amount: number; currency: string;
+  status: string; reference: string; amount: number; currency: string; fees?: number;
   metadata?: Record<string, unknown>;
 }
 export async function initializeSharedServicePaystack(type: SharedServiceType, bookingId: string, customerId: string, amount?: number) {
@@ -51,7 +51,8 @@ export async function verifySharedServicePaystack(reference: string) {
     throw AppError.badRequest('Paystack amount or currency does not match the initiated service payment');
   }
   if (tx.status === 'success') {
-    const result = await completeSharedServicePaystackPayment(reference, 'paid', tx.amount / 100);
+    const feeAmount = Number.isFinite(tx.fees) && (tx.fees ?? -1) >= 0 ? tx.fees! / 100 : undefined;
+    const result = await completeSharedServicePaystackPayment(reference, 'paid', tx.amount / 100, feeAmount);
     return { paymentId: result.id, ...(payment.isTest ? {} : { bookingId: result.bookingId }),
       paymentStatus: result.status === 'paid' ? 'paid' as const : 'pending' as const, amount: tx.amount / 100, currency: 'NGN' as const };
   }
