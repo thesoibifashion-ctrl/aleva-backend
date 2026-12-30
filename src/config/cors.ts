@@ -28,7 +28,8 @@ const allowedOrigins = [
 
   // Deployed Pxxl frontend origin
   'https://aleva-backend.pxxl.pro',
-
+  'https://alevastudiosbykamdi.com',
+  'https://www.alevastudiosbykamdi.com',
   // Local development
   'http://localhost:3000',
   'http://localhost:5173',
