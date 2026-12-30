@@ -30,7 +30,7 @@ export const env = {
   googleClientId: requireEnv('GOOGLE_CLIENT_ID'),
   googleClientSecret: requireEnv('GOOGLE_CLIENT_SECRET'),
   googleOAuthRedirectUri: requireEnv('GOOGLE_OAUTH_REDIRECT_URI'),
-  googleCalendarOAuthRedirectUri: process.env['GOOGLE_CALENDAR_OAUTH_REDIRECT_URI'] ?? '',
+  googleCalendarOAuthRedirectUri: process.env['GOOGLE_CALENDAR_OAUTH_REDIRECT_URI']?.trim() ?? '',
   googleCalendarTokenEncryptionKey,
   studioGoogleCalendarId: process.env['STUDIO_GOOGLE_CALENDAR_ID'] ?? 'alevastudiosbykamdi@gmail.com',
   googleOAuthStateSecret: requireEnv('GOOGLE_OAUTH_STATE_SECRET'),

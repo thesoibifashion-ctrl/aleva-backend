@@ -14,6 +14,7 @@ import type {
 } from '../types/shared-service-booking.types.js';
 import type { SharedServiceType } from '../types/shared-service.types.js';
 import { createPendingReferralReward, grantEligibleReferralReward } from '../services/referral-rewards.service.js';
+import { enqueueStudioCalendarSync } from './studio-integrations.repository.js';
 
 type CreateInput = CreateSharedServiceBookingInput;
 const MAX_BOOKING_TOTAL = 9_999_999_999.99;
@@ -485,7 +486,12 @@ export async function completeSharedServicePaystackPayment(reference: string, ou
         WHERE id = $1 AND payment_status IN ('initializing', 'pending')`, [payment.id]);
     }
     const current = await client.query('SELECT payment_status FROM service_booking_payments WHERE id = $1', [payment.id]);
-    if ((current.rows[0] as { payment_status: SharedServicePayment['paymentStatus'] }).payment_status==='paid') await grantEligibleReferralReward(client,'shared_service',payment.booking_id);
+    if ((current.rows[0] as { payment_status: SharedServicePayment['paymentStatus'] }).payment_status==='paid') {
+      await grantEligibleReferralReward(client,'shared_service',payment.booking_id);
+      const bookingType = await client.query('SELECT service_type FROM service_bookings WHERE id = $1', [payment.booking_id]);
+      await enqueueStudioCalendarSync(client, payment.booking_id, 'create',
+        (bookingType.rows[0] as { service_type: SharedServiceType }).service_type);
+    }
     return { id: payment.id, bookingId: payment.booking_id,
       status: (current.rows[0] as { payment_status: SharedServicePayment['paymentStatus'] }).payment_status };
   });
@@ -507,6 +513,7 @@ export async function decideAdminSharedServicePayment(type: SharedServiceType, b
         reviewed_by = $3, reviewed_at = now(), approved_at = now(), payment_rejection_reason = NULL
         WHERE id = $1 AND payment_status = 'pending_approval'`, [paymentId, decision.actualAmount, reviewerId]);
       await grantEligibleReferralReward(client,'shared_service',bookingId);
+      await enqueueStudioCalendarSync(client, bookingId, 'create', type);
     } else {
       await client.query(`UPDATE service_booking_payments SET payment_status = 'rejected', actual_amount = NULL,
         reviewed_by = $2, reviewed_at = now(), approved_at = NULL, payment_rejection_reason = $3

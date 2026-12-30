@@ -1,13 +1,16 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { env } from '../config/env.js';
 import { pool } from '../database/pool.js';
-import { studioCalendarDateTime } from '../utils/studioCalendarTime.js';
+import {
+  bookingCalendarAttendees, buildBookingCalendarEvent,
+  type BookingCalendarType,
+} from '../utils/booking-calendar-event.js';
 
 const organizerEmail = 'alevastudiosbykamdi@gmail.com';
 const calendarScope = 'https://www.googleapis.com/auth/calendar.events';
 const maxRetries = 10;
 type CalendarOperation = 'create' | 'update' | 'cancel';
-interface CalendarJob { booking_id: string; calendar_id: string; event_id: string; operation: CalendarOperation }
+interface CalendarJob { booking_id: string; booking_type: BookingCalendarType; calendar_id: string; event_id: string; operation: CalendarOperation }
 
 function encryptionKey(): Buffer {
   if (!env.googleCalendarTokenEncryptionKey) throw new Error('Studio Google Calendar token encryption is not configured');
@@ -107,38 +110,61 @@ async function calendarAccessToken(): Promise<string> {
   return token.access_token;
 }
 
-async function eventDetails(bookingId: string): Promise<{ body: Record<string, unknown>; attendees: Array<{ email: string }> }> {
-  const result = await pool.query(`SELECT b.id, b.booking_date::text AS booking_date,
-      to_char(b.booked_start_time, 'HH24:MI') AS start_time, to_char(b.booked_end_time, 'HH24:MI') AS end_time,
-      b.preferred_location, b.number_of_people, b.special_requests, b.additional_notes,
-      p.full_name AS customer_name, s.name AS service_name
-    FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
-    LEFT JOIN studio_services s ON s.id = b.service_id WHERE b.id = $1 AND b.is_test = false AND b.submitted_at IS NOT NULL`, [bookingId]);
+async function eventDetails(bookingId: string, bookingType: BookingCalendarType): Promise<{ body: Record<string, unknown>; attendees: Array<{ email: string }> }> {
+  const result = bookingType === 'studio'
+    ? await pool.query(`SELECT b.id, b.booking_reference, b.booking_date::text AS booking_date,
+        to_char(b.booked_start_time, 'HH24:MI') AS start_time, to_char(b.booked_end_time, 'HH24:MI') AS end_time,
+        b.preferred_location AS location, b.number_of_people, NULL::numeric AS duration_hours, NULL::int AS rental_quantity,
+        b.special_requests, b.additional_notes AS notes, b.items,
+        p.full_name AS customer_name, COALESCE(NULLIF(b.email, ''), p.email) AS customer_email,
+        COALESCE(s.name, 'Studio session') AS service_name,
+        COALESCE(b.shoot_cost_snapshot, b.booking_total, 0) + COALESCE(b.additional_photo_charges, 0) AS total
+      FROM studio_bookings b JOIN profiles p ON p.id = b.customer_id
+      LEFT JOIN studio_services s ON s.id = b.service_id
+      WHERE b.id = $1 AND b.is_test = false AND b.submitted_at IS NOT NULL`, [bookingId])
+    : await pool.query(`SELECT b.id, b.booking_reference, b.booking_date::text AS booking_date,
+        to_char(b.start_time, 'HH24:MI') AS start_time, to_char(b.end_time, 'HH24:MI') AS end_time,
+        b.location, b.number_of_people, b.duration_hours, b.rental_quantity,
+        b.special_requests, b.notes, b.items,
+        COALESCE(NULLIF(b.contact_name, ''), p.full_name) AS customer_name,
+        COALESCE(NULLIF(b.contact_email, ''), p.email) AS customer_email, s.name AS service_name,
+        b.booking_total AS total
+      FROM service_bookings b JOIN profiles p ON p.id = b.customer_id
+      JOIN shared_services s ON s.id = b.service_id AND s.service_type = b.service_type
+      WHERE b.id = $1 AND b.service_type = $2 AND b.is_test = false`, [bookingId, bookingType]);
   const booking = result.rows[0] as Record<string, unknown> | undefined;
-  if (!booking) throw new Error('Submitted Studio booking was not found for Calendar synchronization');
+  if (!booking) throw new Error('Submitted booking was not found for Calendar synchronization');
+  const paymentTable = bookingType === 'studio' ? 'studio_booking_payments' : 'service_booking_payments';
+  const paymentResult = await pool.query(`SELECT COALESCE(sum(COALESCE(actual_amount, amount)) FILTER (WHERE payment_status = 'paid'), 0) AS paid
+    FROM ${paymentTable} WHERE booking_id = $1`, [bookingId]);
+  const paid = Number((paymentResult.rows[0] as { paid: number }).paid);
+  const total = Number(booking['total']);
+  if (paid <= 0) throw new Error('Calendar synchronization requires a confirmed booking payment');
+  const paymentStatus = paid >= total ? 'paid' : 'partially paid';
+  const paymentSummary = `NGN ${paid.toFixed(2)} of NGN ${total.toFixed(2)} received; NGN ${Math.max(0, total - paid).toFixed(2)} outstanding`;
   const admins = await pool.query(`SELECT email FROM profiles WHERE is_active = true
     AND role IN ('admin', 'super_admin') AND email IS NOT NULL AND btrim(email) <> '' ORDER BY email`);
-  const reference = `ST-${String(booking['id']).replaceAll('-', '').slice(0, 10).toUpperCase()}`;
-  const description = [
-    `Customer: ${booking['customer_name']}`,
-    `Booking reference: ${reference}`,
-    `Service: ${booking['service_name'] ?? 'Studio session'}`,
-    `People: ${booking['number_of_people'] ?? '—'}`,
-    `Preferred location: ${booking['preferred_location'] ?? '—'}`,
-    booking['special_requests'] ? `Special requests: ${booking['special_requests']}` : '',
-    booking['additional_notes'] ? `Additional notes: ${booking['additional_notes']}` : '',
-  ].filter(Boolean).join('\n');
+  const attendees = bookingCalendarAttendees([
+    ...(admins.rows as { email: string }[]).map((row) => row.email),
+    booking['customer_email'] == null ? null : String(booking['customer_email']),
+  ]);
   return {
-    body: {
-      id: `aleva${String(booking['id']).replaceAll('-', '').toLowerCase()}`,
-      summary: `Aleva Studio Photoshoot — ${booking['customer_name']} — ${reference}`,
-      description,
-      location: typeof booking['preferred_location'] === 'string' ? booking['preferred_location'] : undefined,
-      start: { dateTime: studioCalendarDateTime(String(booking['booking_date']).slice(0, 10), String(booking['start_time']), env.studioTimeZone), timeZone: env.studioTimeZone },
-      end: { dateTime: studioCalendarDateTime(String(booking['booking_date']).slice(0, 10), String(booking['end_time']), env.studioTimeZone), timeZone: env.studioTimeZone },
-      reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 1440 }, { method: 'popup', minutes: 120 }] },
-    },
-    attendees: (admins.rows as { email: string }[]).map((row) => ({ email: row.email })),
+    body: buildBookingCalendarEvent({
+      id: String(booking['id']), bookingType, bookingReference: String(booking['booking_reference']),
+      customerName: String(booking['customer_name']),
+      customerEmail: booking['customer_email'] == null ? null : String(booking['customer_email']),
+      serviceName: String(booking['service_name']), bookingDate: String(booking['booking_date']).slice(0, 10),
+      startTime: String(booking['start_time']).slice(0, 5), endTime: String(booking['end_time']).slice(0, 5),
+      location: booking['location'] == null ? null : String(booking['location']),
+      notes: booking['notes'] == null ? null : String(booking['notes']),
+      specialRequests: booking['special_requests'] == null ? null : String(booking['special_requests']),
+      items: booking['items'],
+      numberOfPeople: booking['number_of_people'] == null ? null : Number(booking['number_of_people']),
+      durationHours: booking['duration_hours'] == null ? null : Number(booking['duration_hours']),
+      rentalQuantity: booking['rental_quantity'] == null ? null : Number(booking['rental_quantity']),
+      paymentStatus, paymentSummary,
+    }, env.studioTimeZone),
+    attendees,
   };
 }
 
@@ -154,14 +180,15 @@ async function syncJob(job: CalendarJob): Promise<void> {
     const removed = await googleRequest(eventUrl, 'DELETE', token, undefined);
     if (!removed.ok && removed.status !== 404 && removed.status !== 410) throw new Error(`Google Calendar event cancellation failed (${removed.status})`);
     await pool.query(`UPDATE studio_booking_calendar_sync SET status = 'cancelled', last_error = NULL,
-      last_synced_at = now(), locked_at = NULL WHERE booking_id = $1`, [job.booking_id]);
+      last_synced_at = now(), locked_at = NULL WHERE booking_type = $1 AND booking_id = $2`, [job.booking_type, job.booking_id]);
     return;
   }
-  const details = await eventDetails(job.booking_id);
+  const details = await eventDetails(job.booking_id, job.booking_type);
   if (job.operation === 'update') {
     const updateBody = { ...details.body };
     delete updateBody['id'];
     delete updateBody['reminders'];
+    updateBody['attendees'] = details.attendees;
     const response = await googleRequest(eventUrl, 'PATCH', token, updateBody);
     if (response.status === 404) {
       const created = await googleRequest(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(job.calendar_id)}/events?sendUpdates=all`,
@@ -175,26 +202,29 @@ async function syncJob(job: CalendarJob): Promise<void> {
       const updateBody = { ...details.body };
       delete updateBody['id'];
       delete updateBody['reminders'];
+      updateBody['attendees'] = details.attendees;
       const updated = await googleRequest(eventUrl, 'PATCH', token, updateBody);
       if (!updated.ok) throw new Error(`Existing Google Calendar event could not be synchronized (${updated.status})`);
     } else if (!created.ok) throw new Error(`Google Calendar event creation failed (${created.status})`);
   }
   await pool.query(`UPDATE studio_booking_calendar_sync SET status = 'synced', last_error = NULL,
-    last_synced_at = now(), locked_at = NULL WHERE booking_id = $1`, [job.booking_id]);
+    last_synced_at = now(), locked_at = NULL WHERE booking_type = $1 AND booking_id = $2`, [job.booking_type, job.booking_id]);
 }
 
 async function claimCalendarJobs(limit = 10): Promise<CalendarJob[]> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const result = await client.query(`SELECT cs.booking_id, cs.calendar_id, cs.event_id, cs.operation
-      FROM studio_booking_calendar_sync cs JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false
+    const result = await client.query(`SELECT cs.booking_id, cs.booking_type, cs.calendar_id, cs.event_id, cs.operation
+      FROM studio_booking_calendar_sync cs
       WHERE ((cs.status IN ('pending', 'retrying') AND cs.next_attempt_at <= now())
         OR (cs.status = 'syncing' AND cs.locked_at < now() - interval '5 minutes'))
+        AND ((cs.booking_type = 'studio' AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=cs.booking_id AND b.is_test=false))
+          OR (cs.booking_type <> 'studio' AND EXISTS (SELECT 1 FROM service_bookings b WHERE b.id=cs.booking_id AND b.service_type=cs.booking_type AND b.is_test=false)))
       ORDER BY cs.created_at FOR UPDATE OF cs SKIP LOCKED LIMIT $1`, [limit]);
     const jobs = result.rows as CalendarJob[];
-    if (jobs.length) await client.query(`UPDATE studio_booking_calendar_sync SET status = 'syncing', locked_at = now()
-      WHERE booking_id = ANY($1::uuid[])`, [jobs.map((job) => job.booking_id)]);
+    for (const job of jobs) await client.query(`UPDATE studio_booking_calendar_sync SET status = 'syncing', locked_at = now()
+      WHERE booking_type = $1 AND booking_id = $2`, [job.booking_type, job.booking_id]);
     await client.query('COMMIT'); return jobs;
   } catch (error) { await client.query('ROLLBACK'); throw error; }
   finally { client.release(); }
@@ -203,10 +233,11 @@ async function claimCalendarJobs(limit = 10): Promise<CalendarJob[]> {
 async function recordCalendarFailure(job: CalendarJob, error: unknown): Promise<void> {
   const message = (error instanceof Error ? error.message : 'Unknown Calendar synchronization error').slice(0, 2000);
   await pool.query(`UPDATE studio_booking_calendar_sync SET retry_count = retry_count + 1,
-    status = CASE WHEN retry_count + 1 >= $2 THEN 'failed' ELSE 'retrying' END,
+    status = CASE WHEN retry_count + 1 >= $3 THEN 'failed' ELSE 'retrying' END,
     next_attempt_at = now() + make_interval(secs => LEAST(3600::double precision,
       (30 * power(2, LEAST(retry_count, 7)))::double precision)),
-    last_error = $3, locked_at = NULL WHERE booking_id = $1`, [job.booking_id, maxRetries, message]);
+    last_error = $4, locked_at = NULL WHERE booking_type = $1 AND booking_id = $2`,
+  [job.booking_type, job.booking_id, maxRetries, message]);
 }
 
 export async function processStudioCalendarOutbox(): Promise<void> {
@@ -223,10 +254,13 @@ export async function processStudioCalendarOutbox(): Promise<void> {
   }
 }
 
-export async function retryStudioCalendarSync(bookingId: string): Promise<boolean> {
+export async function retryStudioCalendarSync(bookingId: string, bookingType: BookingCalendarType = 'studio'): Promise<boolean> {
   const result = await pool.query(`UPDATE studio_booking_calendar_sync SET status = 'pending', retry_count = 0,
-    next_attempt_at = now(), last_error = NULL, locked_at = NULL WHERE booking_id = $1 AND status = 'failed'
-    AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=studio_booking_calendar_sync.booking_id AND b.is_test=false) RETURNING booking_id`, [bookingId]);
+    next_attempt_at = now(), last_error = NULL, locked_at = NULL
+    WHERE booking_id = $1 AND booking_type = $2 AND status = 'failed'
+    AND ((booking_type = 'studio' AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=studio_booking_calendar_sync.booking_id AND b.is_test=false))
+      OR (booking_type <> 'studio' AND EXISTS (SELECT 1 FROM service_bookings b WHERE b.id=studio_booking_calendar_sync.booking_id AND b.service_type=studio_booking_calendar_sync.booking_type AND b.is_test=false)))
+    RETURNING booking_id`, [bookingId, bookingType]);
   return result.rowCount === 1;
 }
 

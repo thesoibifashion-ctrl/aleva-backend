@@ -18,6 +18,7 @@ import type {
   SubmittedStudioBookingStatus, UpdateStudioBookingDraftInput, UpdateSubmittedStudioBookingInput,
 } from '../types/studio-booking.types.js';
 import { createPendingReferralReward, grantEligibleReferralReward } from '../services/referral-rewards.service.js';
+import { enqueueStudioCalendarSync } from './studio-integrations.repository.js';
 
 async function getPhotographyDepositPercentage(client: PoolClient): Promise<number> {
   const result = await client.query("SELECT value FROM settings WHERE key = 'photography_deposit_percentage'");
@@ -916,6 +917,7 @@ export async function decideStudioBookingPayment(
       for (const allocation of allocations) await client.query(`INSERT INTO studio_booking_payment_allocations (payment_id, component, amount)
         VALUES ($1, $2, $3)`, [payment.id, allocation.component, allocation.amount]);
       await grantEligibleReferralReward(client,'studio',id);
+      await enqueueStudioCalendarSync(client, id, 'create');
     }
     const result = await findSubmittedStudioBookingAdmin(id, client);
     await client.query('COMMIT');
@@ -977,7 +979,10 @@ export async function completeStudioPaystackPayment(
     }
     const updated = await client.query('SELECT payment_status FROM studio_booking_payments WHERE id = $1', [payment.id]);
     const status = (updated.rows[0] as { payment_status: StudioBookingPayment['paymentStatus'] }).payment_status;
-    if (status==='paid') await grantEligibleReferralReward(client,'studio',payment.booking_id);
+    if (status==='paid') {
+      await grantEligibleReferralReward(client,'studio',payment.booking_id);
+      await enqueueStudioCalendarSync(client, payment.booking_id, 'create');
+    }
     await client.query('COMMIT');
     return { id: payment.id, bookingId: payment.booking_id, status };
   } catch (error) { await client.query('ROLLBACK'); throw error; }

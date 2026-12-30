@@ -37,8 +37,10 @@ export async function getStudioCalendarStatus(_req: Request, res: Response, next
   try {
     const [authorization, sync] = await Promise.all([
       getStudioCalendarAuthorizationStatus(),
-      pool.query(`SELECT cs.status, COUNT(*)::int AS count FROM studio_booking_calendar_sync cs
-        JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false GROUP BY cs.status ORDER BY cs.status`),
+      pool.query(`SELECT cs.booking_type, cs.status, COUNT(*)::int AS count FROM studio_booking_calendar_sync cs
+        WHERE (cs.booking_type = 'studio' AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=cs.booking_id AND b.is_test=false))
+          OR (cs.booking_type <> 'studio' AND EXISTS (SELECT 1 FROM service_bookings b WHERE b.id=cs.booking_id AND b.service_type=cs.booking_type AND b.is_test=false))
+        GROUP BY cs.booking_type, cs.status ORDER BY cs.booking_type, cs.status`),
     ]);
     sendSuccess(res, 'Studio Calendar status retrieved', {
       ...authorization,
@@ -54,10 +56,12 @@ export async function listFailedStudioDeliveries(_req: Request, res: Response, n
           o.next_attempt_at, o.last_error, o.created_at
         FROM studio_notification_outbox o JOIN studio_bookings b ON b.id=o.booking_id AND b.is_test=false
         WHERE o.status = 'failed' ORDER BY o.updated_at DESC LIMIT 100`),
-      pool.query(`SELECT cs.booking_id, cs.calendar_id, cs.event_id, cs.operation, cs.status, cs.retry_count,
+      pool.query(`SELECT cs.booking_type, cs.booking_id, cs.calendar_id, cs.event_id, cs.operation, cs.status, cs.retry_count,
           cs.next_attempt_at, cs.last_error, cs.updated_at
-        FROM studio_booking_calendar_sync cs JOIN studio_bookings b ON b.id=cs.booking_id AND b.is_test=false
-        WHERE cs.status = 'failed' ORDER BY cs.updated_at DESC LIMIT 100`),
+        FROM studio_booking_calendar_sync cs WHERE cs.status = 'failed'
+          AND ((cs.booking_type = 'studio' AND EXISTS (SELECT 1 FROM studio_bookings b WHERE b.id=cs.booking_id AND b.is_test=false))
+            OR (cs.booking_type <> 'studio' AND EXISTS (SELECT 1 FROM service_bookings b WHERE b.id=cs.booking_id AND b.service_type=cs.booking_type AND b.is_test=false)))
+        ORDER BY cs.updated_at DESC LIMIT 100`),
     ]);
     sendSuccess(res, 'Failed Studio notification and Calendar jobs retrieved', {
       notifications: notifications.rows,
@@ -78,8 +82,13 @@ export async function retryStudioNotificationDelivery(req: Request, res: Respons
 export async function retryStudioCalendarDelivery(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const bookingId = req.params['id'] as string;
-    if (!await retryStudioCalendarSync(bookingId)) throw AppError.notFound('Failed Studio Calendar synchronization was not found');
+    const rawType = req.params['type'];
+    const bookingType = rawType === undefined ? 'studio' : String(rawType);
+    if (!['studio', 'makeup', 'videography', 'rentals'].includes(bookingType)) throw AppError.badRequest('Invalid booking type');
+    if (!await retryStudioCalendarSync(bookingId, bookingType as 'studio' | 'makeup' | 'videography' | 'rentals')) {
+      throw AppError.notFound('Failed Calendar synchronization was not found');
+    }
     void processStudioCalendarOutbox();
-    sendSuccess(res, 'Studio Calendar synchronization queued for retry', { bookingId, status: 'pending' });
+    sendSuccess(res, 'Calendar synchronization queued for retry', { bookingId, bookingType, status: 'pending' });
   } catch (error) { next(error); }
 }

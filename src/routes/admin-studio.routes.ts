@@ -32,6 +32,7 @@ router.get('/calendar/oauth/status', getStudioCalendarStatus);
 router.get('/integrations/failed', listFailedStudioDeliveries);
 router.post('/notifications/:id/retry', retryStudioNotificationDelivery);
 router.post('/bookings/:id/calendar/retry', retryStudioCalendarDelivery);
+router.post('/service-bookings/:type/:id/calendar/retry', retryStudioCalendarDelivery);
 router.get('/services', listAdminStudioServices);
 router.get('/services/:id', getAdminStudioService);
 router.post('/services', createAdminStudioService);

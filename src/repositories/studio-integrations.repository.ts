@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { createHash } from 'node:crypto';
 import { env } from '../config/env.js';
+import type { BookingCalendarType } from '../utils/booking-calendar-event.js';
 
 export type StudioNotificationType =
   | 'booking_submitted' | 'booking_cancelled' | 'payment_receipt_submitted' | 'payment_approved'
@@ -56,15 +57,22 @@ export async function enqueueStudioCalendarSync(
   client: PoolClient,
   bookingId: string,
   operation: 'create' | 'update' | 'cancel',
+  bookingType: BookingCalendarType = 'studio',
 ): Promise<void> {
-  const booking = await client.query('SELECT is_test FROM studio_bookings WHERE id = $1', [bookingId]);
+  const booking = bookingType === 'studio'
+    ? await client.query('SELECT is_test FROM studio_bookings WHERE id = $1', [bookingId])
+    : await client.query('SELECT is_test FROM service_bookings WHERE id = $1 AND service_type = $2', [bookingId, bookingType]);
   if ((booking.rows[0] as { is_test?: boolean } | undefined)?.is_test) return;
-  const eventId = `aleva${bookingId.replaceAll('-', '').toLowerCase()}`;
-  if (operation === 'create') {
-    await client.query(`INSERT INTO studio_booking_calendar_sync (booking_id, calendar_id, event_id, operation, status)
-      VALUES ($1, $3, $2, 'create', 'pending') ON CONFLICT (booking_id) DO NOTHING`, [bookingId, eventId, env.studioGoogleCalendarId]);
-    return;
-  }
-  await client.query(`UPDATE studio_booking_calendar_sync SET operation = $2, status = 'pending',
-    next_attempt_at = now(), last_error = NULL WHERE booking_id = $1 AND status <> 'cancelled'`, [bookingId, operation]);
+  if (!booking.rows[0]) return;
+  const shortType = bookingType === 'studio' ? '' : bookingType[0];
+  const eventId = `aleva${shortType}${bookingId.replaceAll('-', '').toLowerCase()}`;
+  await client.query(`INSERT INTO studio_booking_calendar_sync
+      (booking_type, booking_id, calendar_id, event_id, operation, status)
+    VALUES ($1, $2, $3, $4, $5, 'pending')
+    ON CONFLICT (booking_type, booking_id) DO UPDATE SET
+      operation = CASE WHEN EXCLUDED.operation = 'cancel' OR studio_booking_calendar_sync.status = 'cancelled' THEN 'cancel' ELSE 'update' END,
+      status = CASE WHEN EXCLUDED.operation = 'cancel' THEN 'pending'
+        WHEN studio_booking_calendar_sync.status = 'cancelled' THEN 'cancelled' ELSE 'pending' END,
+      next_attempt_at = now(), last_error = NULL, locked_at = NULL`,
+  [bookingType, bookingId, env.studioGoogleCalendarId, eventId, operation]);
 }

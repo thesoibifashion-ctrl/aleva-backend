@@ -4,6 +4,7 @@ import { pool } from "../database/pool.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
 import type { SharedServiceType } from "../types/shared-service.types.js";
+import { enqueueStudioCalendarSync } from "../repositories/studio-integrations.repository.js";
 import {
   fromMinorUnits,
   toMinorUnits,
@@ -515,6 +516,12 @@ export async function redeemRewardCredit(
       );
       paymentId = (ins.rows[0] as { id: string }).id;
     }
+    await enqueueStudioCalendarSync(
+      client,
+      bookingId,
+      "create",
+      bookingType === "studio" ? "studio" : serviceType!,
+    );
     if (operationKey)
       await client.query(
         "INSERT INTO reward_redemption_requests(idempotency_key,operation_key,customer_id,booking_type,booking_id,payment_id,amount,requested_amount,remaining_balance_after,outstanding_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
