@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { pool } from "../database/pool.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/AppError.js";
+import type { SharedServiceType } from "../types/shared-service.types.js";
 import {
   fromMinorUnits,
   toMinorUnits,
@@ -334,6 +335,8 @@ export async function redeemRewardCredit(
   bookingId: string,
   requestedAmount?: number,
   idempotencyKey?: string,
+  operationId?: string,
+  serviceType?: SharedServiceType,
 ) {
   if (
     requestedAmount !== undefined &&
@@ -341,13 +344,18 @@ export async function redeemRewardCredit(
   )
     throw AppError.badRequest("Reward amount must be greater than zero");
   return tx(async (client) => {
-    if (idempotencyKey) {
+    const operationKey = idempotencyKey
+      ? `header:${idempotencyKey}`
+      : operationId
+        ? `operation:${operationId}`
+        : undefined;
+    if (operationKey) {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        idempotencyKey,
+        operationKey,
       ]);
       const prior = await client.query(
-        "SELECT customer_id,booking_type,booking_id,payment_id,amount FROM reward_redemption_requests WHERE idempotency_key=$1",
-        [idempotencyKey],
+        "SELECT customer_id,booking_type,booking_id,payment_id,amount,remaining_balance_after,outstanding_after FROM reward_redemption_requests WHERE operation_key=$1",
+        [operationKey],
       );
       if (prior.rows[0]) {
         const p = prior.rows[0] as {
@@ -356,6 +364,8 @@ export async function redeemRewardCredit(
           booking_id: string;
           payment_id: string;
           amount: number;
+          remaining_balance_after: number;
+          outstanding_after: number;
         };
         if (
           p.customer_id !== customerId ||
@@ -368,6 +378,8 @@ export async function redeemRewardCredit(
         return {
           paymentId: p.payment_id,
           amount: Number(p.amount),
+          remainingBalance: Number(p.remaining_balance_after),
+          outstanding: Number(p.outstanding_after),
           replayed: true,
         };
       }
@@ -379,8 +391,8 @@ export async function redeemRewardCredit(
             [bookingId],
           )
         : await client.query(
-            "SELECT id,customer_id,is_test,status,booking_total AS total FROM service_bookings WHERE id=$1 FOR UPDATE",
-            [bookingId],
+            "SELECT id,customer_id,is_test,status,service_type,booking_total AS total FROM service_bookings WHERE id=$1 AND service_type=$2 FOR UPDATE",
+            [bookingId, serviceType],
           );
     const b = booking.rows[0] as
       | {
@@ -503,10 +515,21 @@ export async function redeemRewardCredit(
       );
       paymentId = (ins.rows[0] as { id: string }).id;
     }
-    if (idempotencyKey)
+    if (operationKey)
       await client.query(
-        "INSERT INTO reward_redemption_requests(idempotency_key,customer_id,booking_type,booking_id,payment_id,amount) VALUES($1,$2,$3,$4,$5,$6)",
-        [idempotencyKey, customerId, bookingType, bookingId, paymentId, amount],
+        "INSERT INTO reward_redemption_requests(idempotency_key,operation_key,customer_id,booking_type,booking_id,payment_id,amount,requested_amount,remaining_balance_after,outstanding_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [
+          idempotencyKey ?? operationId!,
+          operationKey,
+          customerId,
+          bookingType,
+          bookingId,
+          paymentId,
+          amount,
+          requestedAmount ?? null,
+          Math.max(0, available - amount),
+          Math.max(0, outstanding - amount),
+        ],
       );
     let left = amount;
     for (const lot of lots.rows as { id: string; remaining_amount: number }[]) {
@@ -524,7 +547,7 @@ export async function redeemRewardCredit(
           customerId,
           used,
           paymentId,
-          idempotencyKey ? `${idempotencyKey}:${lot.id}` : null,
+          operationKey ? `${operationKey}:${lot.id}`.slice(0, 120) : null,
         ],
       );
       left = Math.round((left - used) * 100) / 100;
@@ -533,6 +556,7 @@ export async function redeemRewardCredit(
       paymentId,
       amount,
       remainingBalance: Math.max(0, available - amount),
+      outstanding: Math.max(0, outstanding - amount),
     };
   });
 }
