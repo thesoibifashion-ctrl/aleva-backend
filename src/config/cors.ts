@@ -9,7 +9,7 @@ const allowedOrigins = [
   env.adminUrl,
   env.liveUrl,
 
-  // Deployed Pxxl frontend origin
+  //Deployed Pxxl frontend origin
   'https://alevastudiosbykamdi.com',
   'https://www.alevastudiosbykamdi.com',
   // Local development
