@@ -5,7 +5,7 @@ import { getStudioScheduleSettings } from '../services/studio-settings.service.j
 import { getStudioHourlyWindows } from '../utils/studio-operating-hours.js';
 import type {
   AvailabilityDateFilter, CreateAvailabilityBlockInput, StudioAvailabilityBlock,
-  StudioHourlyAvailability, UpdateAvailabilityBlockInput,
+  StudioUnavailableHour, UpdateAvailabilityBlockInput,
 } from '../types/studio-availability.types.js';
 
 function isoDate(value: unknown): string { return String(value).slice(0, 10); }
@@ -79,8 +79,7 @@ function dateList(from: string, to: string): string[] {
 }
 
 export async function getPublicAvailability(filter: AvailabilityDateFilter): Promise<{
-  unavailableDates: Array<{ date: string; notes: string | null }>;
-  slots: StudioHourlyAvailability[];
+  unavailableHours: StudioUnavailableHour[];
 }> {
   const { operatingHours, hourlyCapacity } = await getStudioScheduleSettings();
   const dates = dateList(filter.from, filter.to);
@@ -94,22 +93,21 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
       AND is_test = false AND submitted_at IS NOT NULL AND status IN ('pending_review', 'in_progress', 'completed')`, [filter.from, filter.to]);
   const bookings = bookingResult.rows as Array<{ booking_date: unknown; booked_start_time: unknown; booked_end_time: unknown }>;
   const now = getStudioDateAndTime();
-  const slots: StudioHourlyAvailability[] = [];
+  const unavailableHours: StudioUnavailableHour[] = [];
   for (const date of dates) {
-    if (blocked.has(date)) continue;
+    const isBlocked = blocked.has(date);
     for (const window of getStudioHourlyWindows(operatingHours, date)) {
       const { startMinute, endMinute, startTime, endTime } = window;
       const bookedCount = bookings.filter((booking) => isoDate(booking.booking_date) === date &&
         minuteOfDay(booking.booked_start_time) < endMinute && minuteOfDay(booking.booked_end_time) > startMinute).length;
       const remainingCapacity = Math.max(0, hourlyCapacity - bookedCount);
       const isPast = date < now.date || (date === now.date && startTime <= now.time);
-      slots.push({ date, startTime, endTime, capacity: hourlyCapacity, bookedCount, remainingCapacity, isAvailable: remainingCapacity > 0 && !isPast });
+      if (isBlocked || remainingCapacity === 0 || isPast) {
+        unavailableHours.push({ date, startTime, endTime });
+      }
     }
   }
-  return {
-    unavailableDates: [...blocked.entries()].map(([date, notes]) => ({ date, notes })),
-    slots,
-  };
+  return { unavailableHours };
 }
 
 export async function countBookingsOverlappingHour(client: PoolClient, date: string, startTime: string, endTime: string, excludeBookingId: string): Promise<number> {

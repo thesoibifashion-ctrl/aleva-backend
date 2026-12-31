@@ -16,6 +16,23 @@ test('referral migration enforces one referrer and records defaults and reward l
  assert.match(sql,/UNIQUE\(studio_booking_id\), UNIQUE\(shared_service_booking_id\)/);
 });
 
+test('referral code allocation uses 64-bit candidates and retries only code uniqueness collisions',()=>{
+ const service=source('../src/services/referral-rewards.service.ts');
+ const migration=source('../src/database/migrations/069_referral_code_entropy.sql');
+ assert.match(service,/randomBytes\(8\)\.toString\("hex"\)\.toUpperCase\(\)/);
+ assert.match(service,/WHERE id=\$1 RETURNING referral_code/);
+ assert.match(service,/databaseError\.code === "23505" && databaseError\.constraint === "profiles_referral_code_unique"/);
+ assert.match(service,/AppError\.notFound\("Profile not found"\)/);
+ assert.match(service,/WHERE referral_code=upper\(\$1\) AND is_active=true/);
+ assert.match(service,/\[referrals\] Referral code allocation database error/);
+ assert.match(migration,/gen_random_bytes\(8\).*1, 16/s);
+});
+
+test('referral overview sums grant amounts from reward transactions',()=>{
+ const service=source('../src/services/referral-rewards.service.ts');
+ assert.match(service,/sum\(t\.amount\).*FROM reward_transactions t JOIN referral_rewards rw/);
+});
+
 test('auth validates and persists attribution for email and Google login without trusting timestamps',()=>{
  const validator=source('../src/validators/auth.validator.ts');
  const auth=source('../src/services/auth.service.ts');
@@ -33,14 +50,14 @@ test('booking completion and final payment transitions share idempotent reward q
  assert.match(studio,/grantEligibleReferralReward\(client,'studio',id\)/);
  assert.match(studio,/grantEligibleReferralReward\(client,'studio',payment\.booking_id\)/);
  assert.match(shared,/grantEligibleReferralReward\(client,'shared_service',bookingId\)/);
- assert.match(service,/input\.status==='completed'/);
+ assert.match(service,/input\.status\s*===\s*["']completed["']/);
  assert.match(service,/b\.is_test/);
  assert.match(service,/attribution_expires_at IS NULL OR r\.attribution_expires_at>=now\(\)/);
 });
 
 test('reward credit uses booking payment rows and locks available reward lots',()=>{
  const service=source('../src/services/referral-rewards.service.ts');
- assert.match(service,/FOR UPDATE\",\[customerId\]\)/);
+ assert.match(service,/FOR UPDATE\",\s*\[customerId\],/);
  assert.match(service,/payment_method,payment_reference,amount,actual_amount,payment_status/);
  assert.match(service,/reward_redemption_requests/);
  assert.match(service,/studio_booking_payment_allocations/);
@@ -50,8 +67,9 @@ test('reward credit uses booking payment rows and locks available reward lots',(
 test('referral and reward APIs are authenticated and admin revocation requires a reason',()=>{
  const routes=source('../src/routes/referral-rewards.routes.ts');
  const controller=source('../src/controllers/referral-rewards.controller.ts');
- assert.match(routes,/customer\.use\(requireAuth,requireRole\('customer'\)\)/);
+ assert.match(routes,/customer\.use\(requireAuth\)/);
  assert.match(routes,/admin\.use\(requireAuth,requireRole\('admin','super_admin'\)\)/);
+ assert.doesNotMatch(controller,/Customer referrals are only available to customer accounts/);
  assert.match(controller,/reason:z\.string\(\)\.trim\(\)\.min\(1\)/);
 });
 

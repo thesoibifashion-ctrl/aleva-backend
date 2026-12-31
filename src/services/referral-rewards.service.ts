@@ -43,22 +43,25 @@ export function isReferralBookingEligible(input: {
   );
 }
 
-export async function ensureReferralCode(customerId: string): Promise<string> {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const candidate = randomBytes(6).toString("hex").toUpperCase();
+export async function ensureReferralCode(profileId: string): Promise<string> {
+  for (;;) {
+    const candidate = randomBytes(8).toString("hex").toUpperCase();
+    let result: { rows: Array<{ referral_code: string }> };
     try {
-      const result = await pool.query(
+      result = await pool.query<{ referral_code: string }>(
         `UPDATE profiles SET referral_code=COALESCE(referral_code,$2)
-        WHERE id=$1 AND role='customer' RETURNING referral_code`,
-        [customerId, candidate],
+        WHERE id=$1 RETURNING referral_code`,
+        [profileId, candidate],
       );
-      if (result.rows[0])
-        return (result.rows[0] as { referral_code: string }).referral_code;
     } catch (error) {
-      if ((error as { code?: string }).code !== "23505") throw error;
+      const databaseError = error as { code?: string; constraint?: string };
+      if (databaseError.code === "23505" && databaseError.constraint === "profiles_referral_code_unique") continue;
+      console.error("[referrals] Referral code allocation database error", { profileId, error });
+      throw error;
     }
+    if (!result.rows[0]) throw AppError.notFound("Profile not found");
+    return result.rows[0].referral_code;
   }
-  throw new AppError("Could not allocate referral code");
 }
 
 export async function attributeReferral(
@@ -99,7 +102,7 @@ export async function attributeReferral(
       return;
     }
     const referrer = await client.query(
-      "SELECT id FROM profiles WHERE referral_code=upper($1) AND role='customer' AND is_active=true",
+      "SELECT id FROM profiles WHERE referral_code=upper($1) AND is_active=true",
       [code.trim()],
     );
     const referrerId = (referrer.rows[0] as { id: string } | undefined)?.id;
@@ -152,7 +155,7 @@ export async function referralOverview(customerId: string) {
     `SELECT (SELECT count(*)::int FROM customer_referrals WHERE referrer_id=$1) AS referrals,
     (SELECT count(*)::int FROM customer_referrals WHERE referrer_id=$1) AS registered,
     (SELECT count(*)::int FROM referral_rewards WHERE referrer_id=$1 AND status='pending') AS pending,
-    (SELECT COALESCE(sum(amount),0) FROM reward_transactions t JOIN referral_rewards rw ON rw.id=t.reward_id WHERE rw.referrer_id=$1 AND t.transaction_type='grant') AS granted,
+    (SELECT COALESCE(sum(t.amount),0) FROM reward_transactions t JOIN referral_rewards rw ON rw.id=t.reward_id WHERE rw.referrer_id=$1 AND t.transaction_type='grant') AS granted,
     (SELECT COALESCE(sum(remaining_amount),0) FROM referral_rewards WHERE referrer_id=$1 AND status='granted' AND (expires_at IS NULL OR expires_at>now())) AS available,
     (SELECT COALESCE(sum(amount),0) FROM reward_transactions WHERE customer_id=$1 AND transaction_type='redemption') AS redeemed`,
     [customerId],

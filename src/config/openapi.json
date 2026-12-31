@@ -13251,21 +13251,11 @@
                   "success": true,
                   "message": "Studio availability retrieved",
                   "data": {
-                    "unavailableDates": [
+                    "unavailableHours": [
                       {
                         "date": "2026-12-04",
-                        "notes": "Private event"
-                      }
-                    ],
-                    "slots": [
-                      {
-                        "date": "2026-12-01",
                         "startTime": "09:00",
-                        "endTime": "10:00",
-                        "capacity": 4,
-                        "bookedCount": 2,
-                        "remainingCapacity": 2,
-                        "isAvailable": true
+                        "endTime": "10:00"
                       }
                     ]
                   }
@@ -30812,42 +30802,18 @@
       "PublicStudioAvailability": {
         "type": "object",
         "properties": {
-          "unavailableDates": {
+          "unavailableHours": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PublicStudioUnavailableDate"
-            }
-          },
-          "slots": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StudioHourlyAvailability"
+              "$ref": "#/components/schemas/StudioUnavailableHour"
             }
           }
         },
         "required": [
-          "unavailableDates",
-          "slots"
+          "unavailableHours"
         ]
       },
-      "PublicStudioUnavailableDate": {
-        "type": "object",
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date"
-          },
-          "notes": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "date",
-          "notes"
-        ]
-      },
-      "StudioHourlyAvailability": {
+      "StudioUnavailableHour": {
         "type": "object",
         "properties": {
           "date": {
@@ -30856,39 +30822,17 @@
           },
           "startTime": {
             "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):00$"
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
           },
           "endTime": {
             "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):00$"
-          },
-          "capacity": {
-            "type": "integer",
-            "enum": [
-              4
-            ]
-          },
-          "bookedCount": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "remainingCapacity": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 4
-          },
-          "isAvailable": {
-            "type": "boolean"
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
           }
         },
         "required": [
           "date",
           "startTime",
-          "endTime",
-          "capacity",
-          "bookedCount",
-          "remainingCapacity",
-          "isAvailable"
+          "endTime"
         ]
       },
       "MakeupService": {

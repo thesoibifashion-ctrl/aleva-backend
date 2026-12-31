@@ -7,14 +7,10 @@ export interface StudioAvailabilityBlock {
   updatedAt: string;
 }
 
-export interface StudioHourlyAvailability {
+export interface StudioUnavailableHour {
   date: string;
   startTime: string;
   endTime: string;
-  capacity: number;
-  bookedCount: number;
-  remainingCapacity: number;
-  isAvailable: boolean;
 }
 
 export interface AvailabilityDateFilter { from: string; to: string }
