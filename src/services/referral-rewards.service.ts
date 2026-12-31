@@ -170,7 +170,7 @@ export async function referralOverview(customerId: string) {
   };
   return {
     referralCode: code,
-    referralLink: `${env.frontendUrl}/?ref=${encodeURIComponent(code)}`,
+    referralLink: `${env.liveUrl.replace(/\/+$/, '')}/?ref=${encodeURIComponent(code)}`,
     totalReferredCustomers: Number(row.referrals),
     registeredReferredCustomers: Number(row.registered),
     pendingRewards: Number(row.pending),
