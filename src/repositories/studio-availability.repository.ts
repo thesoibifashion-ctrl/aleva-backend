@@ -87,7 +87,7 @@ export async function getPublicAvailability(filter: AvailabilityDateFilter): Pro
     WHERE is_open = false AND availability_date >= $1::date AND availability_date <= $2::date`, [filter.from, filter.to]);
   const blocked = new Map((result.rows as Array<{ availability_date: unknown; notes: string | null }>)
     .map((row) => [isoDate(row.availability_date), row.notes]));
-  const bookingResult = await pool.query(`SELECT booking_date, booked_start_time, booked_end_time
+  const bookingResult = await pool.query(`SELECT to_char(booking_date, 'YYYY-MM-DD') AS booking_date, booked_start_time, booked_end_time
     FROM studio_bookings
     WHERE booking_date >= $1::date AND booking_date <= $2::date
       AND is_test = false AND submitted_at IS NOT NULL AND status IN ('pending_review', 'in_progress', 'completed')`, [filter.from, filter.to]);
